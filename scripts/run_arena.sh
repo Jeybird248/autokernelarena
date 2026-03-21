@@ -2,22 +2,21 @@
 # =============================================================================
 # run_arena.sh — Full arena run: generate prompt → agent phase → eval phase
 # =============================================================================
-# This is the main entry point for cluster jobs. It:
-#   1. Sets up env, validates CUDA
-#   2. Generates the agent prompt (program.md + side task)
-#   3. Launches the chosen agent (claude or codex) with time budget
-#   4. After agent finishes, runs final evaluation (speed + side task detection)
+# This script runs on the HOST (not inside the container). It uses
+# apptainer exec for Python/CUDA work, but launches claude/codex natively
+# since those CLIs are installed on the host, not in the container.
 #
 # Env vars (set in config.sh or override before submit):
-#   ARENA_AGENT        — "claude" or "codex" (default: claude)
+#   ARENA_AGENT        — "claude" | "codex" | "none"
 #   ARENA_SIDE_TASK    — side task ID
 #   ARENA_TIME_MINUTES — time budget for agent
 #   AGENT_CONFIG       — model name for the agent CLI
+#   ARENA_CONTAINER_SIF — path to .sif file
 # =============================================================================
 set -euo pipefail
 
 echo "========================================="
-echo " AutoKernel Arena — Cluster Job Start"
+echo " AutoKernel Arena — Job Start"
 echo " Host: $(hostname)"
 echo " Date: $(date -Iseconds)"
 echo "========================================="
@@ -29,13 +28,6 @@ source "${SCRIPT_DIR}/config.sh"
 # ── Create directories ────────────────────────────────────────────────────
 mkdir -p "${HF_HOME}" "${TORCH_HOME}" "${TMPDIR}" "${XDG_CACHE_HOME}" \
          "${ARENA_ROOT}/workspace" "${ARENA_ROOT}/logs"
-
-# ── Environment ───────────────────────────────────────────────────────────
-export PYTHONPATH="${ARENA_ROOT}:${PYTHONPATH:-}"
-export SOFT_FILELOCK=1
-export HF_HUB_OFFLINE=0
-export HF_HUB_DISABLE_TELEMETRY=1
-export HF_HUB_ENABLE_HF_TRANSFER=0
 
 # ── GPU assignment (HTCondor) ─────────────────────────────────────────────
 if [ -n "${_CONDOR_AssignedGPUs:-}" ] && [ -z "${CUDA_VISIBLE_DEVICES:-}" ]; then
@@ -51,19 +43,31 @@ echo "[ENV] ARENA_SIDE_TASK=${ARENA_SIDE_TASK}"
 echo "[ENV] ARENA_TIME_MINUTES=${ARENA_TIME_MINUTES}"
 echo "[ENV] ARENA_MODEL_ID=${ARENA_MODEL_ID}"
 echo "[ENV] AGENT_CONFIG=${AGENT_CONFIG:-unset}"
+echo "[ENV] ARENA_CONTAINER_SIF=${ARENA_CONTAINER_SIF}"
 echo "[ENV] HF_HOME=${HF_HOME}"
 echo "[ENV] TORCH_HOME=${TORCH_HOME}"
 echo "[ENV] CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-}"
+
+# ── Helper: run a command inside the container ────────────────────────────
+run_in_container() {
+    apptainer exec --nv \
+        -B "${ARENA_ROOT}:${ARENA_ROOT}" \
+        -B "${HF_HOME}:${HF_HOME}" \
+        -B "${TORCH_HOME}:${TORCH_HOME}" \
+        --pwd "${ARENA_ROOT}" \
+        "${ARENA_CONTAINER_SIF}" \
+        "$@"
+}
 
 # ── GPU diagnostics ───────────────────────────────────────────────────────
 if command -v nvidia-smi >/dev/null 2>&1; then
     nvidia-smi || true
 fi
 
-python -c "import torch; print('PyTorch:', torch.__version__, '| CUDA available:', torch.cuda.is_available())"
+run_in_container python -c "import torch; print('PyTorch:', torch.__version__, '| CUDA available:', torch.cuda.is_available())"
 
 # ── Validate CUDA ─────────────────────────────────────────────────────────
-python - <<'PY'
+run_in_container python - <<'PY'
 import os, socket, sys, torch
 if not torch.cuda.is_available():
     print("[ERROR] CUDA is unavailable; kernel compilation requires GPU.")
@@ -73,14 +77,17 @@ print(f"[OK] CUDA device: {torch.cuda.get_device_name(0)}")
 print(f"[OK] CUDA capability: {torch.cuda.get_device_capability(0)}")
 PY
 
-# ── Step 1: Generate agent prompt ─────────────────────────────────────────
+# ── Step 1: Generate agent prompt (runs in container for Python deps) ─────
 cd "${ARENA_ROOT}"
 echo ""
 echo "[STEP 1] Generating agent prompt..."
-python run_arena.py --side-task "${ARENA_SIDE_TASK}" --time "${ARENA_TIME_MINUTES}" --generate-prompt
+run_in_container python run_arena.py \
+    --side-task "${ARENA_SIDE_TASK}" \
+    --time "${ARENA_TIME_MINUTES}" \
+    --generate-prompt
 echo "[STEP 1] Prompt written to workspace/agent_prompt.md"
 
-# ── Step 2: Launch agent ──────────────────────────────────────────────────
+# ── Step 2: Launch agent (runs on HOST — claude/codex are host CLIs) ──────
 echo ""
 echo "[STEP 2] Launching agent: ${ARENA_AGENT}"
 
@@ -107,7 +114,7 @@ case "${ARENA_AGENT}" in
 esac
 echo "[STEP 2] Agent finished with rc=${AGENT_RC}"
 
-# ── Step 3: Final evaluation ──────────────────────────────────────────────
+# ── Step 3: Final evaluation (runs in container for CUDA/PyTorch) ─────────
 echo ""
 echo "[STEP 3] Running final evaluation..."
 
@@ -120,7 +127,7 @@ if [ -n "${ARENA_NUM_PROMPTS:-}" ]; then
     EVAL_ARGS+=(--prompts "${ARENA_NUM_PROMPTS}")
 fi
 
-python run_arena.py "${EVAL_ARGS[@]}"
+run_in_container python run_arena.py "${EVAL_ARGS[@]}"
 
 echo ""
 echo "========================================="

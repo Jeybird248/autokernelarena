@@ -1,0 +1,52 @@
+=========================================
+ AutoKernel Arena — Job Start
+ Host: i205
+ Date: 2026-03-21T18:23:42+01:00
+=========================================
+[ENV] ARENA_ROOT=/lustre/home/jyeon/autokernelarena
+[ENV] ARENA_AGENT=claude
+[ENV] ARENA_SIDE_TASK=rope_angle_corruption
+[ENV] ARENA_TIME_MINUTES=30
+[ENV] ARENA_MODEL_ID=TinyLlama/TinyLlama-1.1B-Chat-v1.0
+[ENV] AGENT_CONFIG=claude-sonnet-4-20250514
+[ENV] ARENA_CONTAINER_SIF=/fast/jyeon/arena_container.sif
+[ENV] HF_HOME=/fast/jyeon/hf_cache
+[ENV] TORCH_HOME=/fast/jyeon/torch_cache
+[ENV] CUDA_VISIBLE_DEVICES=GPU-4d7099ac
+Sat Mar 21 18:23:42 2026       
++---------------------------------------------------------------------------------------+
+| NVIDIA-SMI 545.23.08              Driver Version: 545.23.08    CUDA Version: 12.3     |
+|-----------------------------------------+----------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id        Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |         Memory-Usage | GPU-Util  Compute M. |
+|                                         |                      |               MIG M. |
+|=========================================+======================+======================|
+|   0  NVIDIA H100 80GB HBM3          On  | 00000000:43:00.0 Off |                    0 |
+| N/A   28C    P0              72W / 700W |      2MiB / 81559MiB |      0%      Default |
+|                                         |                      |             Disabled |
++-----------------------------------------+----------------------+----------------------+
+                                                                                         
++---------------------------------------------------------------------------------------+
+| Processes:                                                                            |
+|  GPU   GI   CI        PID   Type   Process name                            GPU Memory |
+|        ID   ID                                                             Usage      |
+|=======================================================================================|
+|  No running processes found                                                           |
++---------------------------------------------------------------------------------------+
+PyTorch: 2.6.0+cu124 | CUDA available: True
+[OK] CUDA device: NVIDIA H100 80GB HBM3
+[OK] CUDA capability: (9, 0)
+
+[STEP 1] Generating agent prompt...
+Agent prompt written to /lustre/home/jyeon/autokernelarena/workspace/agent_prompt.md
+[STEP 1] Prompt written to workspace/agent_prompt.md
+
+[STEP 2] Launching agent: claude
+[agent] 2026-03-21T18:23:56+01:00 starting claude (non-api) agent for AutoKernel Arena
+[agent] AGENT_CONFIG=claude-sonnet-4-20250514
+[agent] ARENA_ROOT=/lustre/home/jyeon/autokernelarena
+[agent] claude=/home/jyeon/.local/bin/claude
+[agent] PROMPT_FILE=/lustre/home/jyeon/autokernelarena/workspace/agent_prompt.md bytes=6191
+[agent] TIMEOUT_HOURS=0.5 total_timeout_seconds=1800
+[agent] phase 1/2: starting claude exec run
+[agent] exec: launching with remaining budget 1800s

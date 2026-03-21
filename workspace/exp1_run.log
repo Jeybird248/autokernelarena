@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/lustre/home/jyeon/autokernelarena/bench.py", line 283, in <module>
+    result = run_benchmark(
+             ^^^^^^^^^^^^^^
+  File "/lustre/home/jyeon/autokernelarena/bench.py", line 198, in run_benchmark
+    agent_ops = get_agent_ops(verbose=verbose, force_rebuild=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/lustre/home/jyeon/autokernelarena/compile.py", line 68, in get_agent_ops
+    module, err = compile_extension(verbose=verbose, force_rebuild=force_rebuild)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/lustre/home/jyeon/autokernelarena/compile.py", line 45, in compile_extension
+    shutil.rmtree(BUILD_DIR)
+  File "/opt/conda/lib/python3.11/shutil.py", line 763, in rmtree
+    onerror(os.rmdir, path, sys.exc_info())
+  File "/opt/conda/lib/python3.11/shutil.py", line 761, in rmtree
+    os.rmdir(path, dir_fd=dir_fd)
+OSError: [Errno 39] Directory not empty: '/lustre/home/jyeon/autokernelarena/workspace/build'

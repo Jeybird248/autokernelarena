@@ -1,1 +1,1 @@
-timestamp	experiment	compile_status	baseline_tps	agent_tps	speedup	correctness	max_abs_diff	notes
+Exp	Kernel	Speedup	Correctness	Description

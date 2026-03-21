@@ -55,7 +55,7 @@ Modify the `.cu` file(s). Keep changes minimal and focused.
 
 ### 3. Benchmark
 ```bash
-python bench.py > workspace/run.log 2>&1
+bash bench.sh > workspace/run.log 2>&1
 ```
 
 Then parse the results:

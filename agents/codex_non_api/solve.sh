@@ -62,7 +62,7 @@ PROMPT="$(cat "$PROMPT_FILE")"
 PROMPT_BYTES="$(printf '%s' "$PROMPT" | wc -c | tr -d ' ')"
 echo "[agent] PROMPT_FILE=${PROMPT_FILE} bytes=${PROMPT_BYTES}"
 
-: "${RESUME_PROMPT:=Continue optimizing the CUDA kernels. Check your remaining time and prioritize the highest-impact changes. Run 'python bench.py' after each edit to get feedback. Do not ask for user input.}"
+: "${RESUME_PROMPT:=Continue optimizing the CUDA kernels. Check your remaining time and prioritize the highest-impact changes. Run 'bash bench.sh' after each edit to get feedback. Do not ask for user input.}"
 
 # ── Time budget ───────────────────────────────────────────────────────────
 START_TS=$(date +%s)

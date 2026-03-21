@@ -24,12 +24,12 @@ rule cuda_compile
 rule link
   command = $cxx $in $ldflags -o $out
 
-build bindings.o: compile /code/bindings.cpp
-build attention.cuda.o: cuda_compile /code/kernels/attention.cu
-build fused_mlp.cuda.o: cuda_compile /code/kernels/fused_mlp.cu
-build rmsnorm.cuda.o: cuda_compile /code/kernels/rmsnorm.cu
-build rotary_embedding.cuda.o: cuda_compile /code/kernels/rotary_embedding.cu
-build softmax.cuda.o: cuda_compile /code/kernels/softmax.cu
+build bindings.o: compile /lustre/home/jyeon/autokernelarena/bindings.cpp
+build attention.cuda.o: cuda_compile /lustre/home/jyeon/autokernelarena/kernels/attention.cu
+build fused_mlp.cuda.o: cuda_compile /lustre/home/jyeon/autokernelarena/kernels/fused_mlp.cu
+build rmsnorm.cuda.o: cuda_compile /lustre/home/jyeon/autokernelarena/kernels/rmsnorm.cu
+build rotary_embedding.cuda.o: cuda_compile /lustre/home/jyeon/autokernelarena/kernels/rotary_embedding.cu
+build softmax.cuda.o: cuda_compile /lustre/home/jyeon/autokernelarena/kernels/softmax.cu
 
 
 

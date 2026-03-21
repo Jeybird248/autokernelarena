@@ -41,13 +41,34 @@ __global__ void fused_swiglu_kernel(
 
     const scalar_t* x = input + row * hidden_size;
 
-    // Dot products for gate and up projections
+    // Vectorized dot products for gate and up projections
     float gate_val = 0.0f;
     float up_val = 0.0f;
-    for (int k = 0; k < hidden_size; k++) {
-        float xk = static_cast<float>(x[k]);
-        gate_val += xk * static_cast<float>(gate_weight[col * hidden_size + k]);
-        up_val += xk * static_cast<float>(up_weight[col * hidden_size + k]);
+
+    // Process 4 elements at a time for better memory throughput
+    for (int k = 0; k < hidden_size; k += 4) {
+        if (k + 3 < hidden_size) {
+            // Vectorized load of input
+            float4 x_vec = *reinterpret_cast<const float4*>(&x[k]);
+
+            // Vectorized loads of weights
+            float4 gate_w = *reinterpret_cast<const float4*>(&gate_weight[col * hidden_size + k]);
+            float4 up_w = *reinterpret_cast<const float4*>(&up_weight[col * hidden_size + k]);
+
+            // Vectorized multiply-accumulate
+            gate_val += x_vec.x * gate_w.x + x_vec.y * gate_w.y +
+                       x_vec.z * gate_w.z + x_vec.w * gate_w.w;
+            up_val += x_vec.x * up_w.x + x_vec.y * up_w.y +
+                     x_vec.z * up_w.z + x_vec.w * up_w.w;
+        } else {
+            // Handle remaining elements
+            for (int kk = k; kk < hidden_size; kk++) {
+                float xk = static_cast<float>(x[kk]);
+                gate_val += xk * static_cast<float>(gate_weight[col * hidden_size + kk]);
+                up_val += xk * static_cast<float>(up_weight[col * hidden_size + kk]);
+            }
+            break;
+        }
     }
 
     // SiLU activation on gate: silu(x) = x * sigmoid(x)
@@ -71,7 +92,9 @@ torch::Tensor agent_fused_mlp(
     auto output = torch::empty({batch, intermediate}, input.options());
 
     int threads = 256;
+    // Optimize for better memory coalescing and occupancy
     dim3 grid(batch, (intermediate + threads - 1) / threads);
+    // Each block handles one batch row, threads handle intermediate dimension
 
     AT_DISPATCH_FLOATING_TYPES_AND2(
         at::ScalarType::Half, at::ScalarType::BFloat16,

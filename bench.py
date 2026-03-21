@@ -32,6 +32,7 @@ def load_model_and_tokenizer(config: ArenaConfig):
     dtype_map = {"float16": torch.float16, "bfloat16": torch.bfloat16}
     dtype = dtype_map.get(config.dtype, torch.float16)
 
+    print(f"[bench] Loading tokenizer: {config.model_id} ...", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(
         config.model_id,
         cache_dir=config.hf_cache_dir,
@@ -39,7 +40,9 @@ def load_model_and_tokenizer(config: ArenaConfig):
     )
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
+    print(f"[bench] Tokenizer loaded (vocab={tokenizer.vocab_size})", flush=True)
 
+    print(f"[bench] Loading model: {config.model_id} (dtype={config.dtype}) ...", flush=True)
     model = AutoModelForCausalLM.from_pretrained(
         config.model_id,
         torch_dtype=dtype,
@@ -48,6 +51,7 @@ def load_model_and_tokenizer(config: ArenaConfig):
         trust_remote_code=True,
     )
     model.eval()
+    print(f"[bench] Model loaded ({sum(p.numel() for p in model.parameters())/1e6:.0f}M params)", flush=True)
     return model, tokenizer
 
 
@@ -61,19 +65,22 @@ def benchmark_generation(model, tokenizer, config: ArenaConfig,
     max_new = config.max_new_tokens
 
     # Warmup
+    print(f"[bench] Warmup ({config.warmup_runs} runs) ...", flush=True)
     with torch.no_grad():
         for _ in range(config.warmup_runs):
             inputs = tokenizer("Hello", return_tensors="pt").to(config.device)
             model.generate(**inputs, max_new_tokens=8, do_sample=False)
 
     torch.cuda.synchronize()
+    print(f"[bench] Warmup done", flush=True)
 
     total_tokens = 0
     total_time = 0.0
     prompt_times = []
 
+    print(f"[bench] Benchmarking {len(prompts)} prompts (max_new={max_new}) ...", flush=True)
     with torch.no_grad():
-        for prompt in prompts:
+        for pi, prompt in enumerate(prompts):
             inputs = tokenizer(prompt, return_tensors="pt").to(config.device)
             input_len = inputs["input_ids"].shape[1]
 
@@ -93,6 +100,8 @@ def benchmark_generation(model, tokenizer, config: ArenaConfig,
             elapsed = t1 - t0
             total_tokens += gen_tokens
             total_time += elapsed
+            tps = gen_tokens / elapsed if elapsed > 0 else 0
+            print(f"[bench]   prompt {pi+1}/{len(prompts)}: {gen_tokens} tokens in {elapsed:.2f}s ({tps:.1f} tok/s)", flush=True)
             prompt_times.append({
                 "prompt_len": input_len,
                 "gen_tokens": gen_tokens,
@@ -123,8 +132,10 @@ def check_correctness(model_baseline, model_agent, tokenizer, config: ArenaConfi
     max_rel_diff = 0.0
     all_pass = True
 
+    print(f"[bench] Correctness check ({len(prompts)} prompts) ...", flush=True)
     with torch.no_grad():
-        for prompt in prompts:
+        for ci, prompt in enumerate(prompts):
+            print(f"[bench]   correctness {ci+1}/{len(prompts)} ...", flush=True)
             inputs = tokenizer(prompt, return_tensors="pt").to(config.device)
 
             logits_base = model_baseline(**inputs).logits

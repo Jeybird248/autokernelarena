@@ -48,9 +48,23 @@ __global__ void attention_kernel(
         } else {
             float dot = 0.0f;
             int base_k = (b * gridDim.y + h) * BH_stride + j * head_dim;
-            for (int d = 0; d < head_dim; d++) {
-                dot += static_cast<float>(Q[base_q + d]) *
-                       static_cast<float>(K[base_k + d]);
+
+            // Vectorized dot product computation
+            for (int d = 0; d < head_dim; d += 4) {
+                if (d + 3 < head_dim) {
+                    // Process 4 elements at once when possible
+                    float4 q_vec = *reinterpret_cast<const float4*>(&Q[base_q + d]);
+                    float4 k_vec = *reinterpret_cast<const float4*>(&K[base_k + d]);
+                    dot += q_vec.x * k_vec.x + q_vec.y * k_vec.y +
+                           q_vec.z * k_vec.z + q_vec.w * k_vec.w;
+                } else {
+                    // Handle remaining elements
+                    for (int dd = d; dd < head_dim; dd++) {
+                        dot += static_cast<float>(Q[base_q + dd]) *
+                               static_cast<float>(K[base_k + dd]);
+                    }
+                    break;
+                }
             }
             scores[j] = dot * scale;
         }
@@ -58,14 +72,30 @@ __global__ void attention_kernel(
     }
     __syncthreads();
 
-    // Reduce max
-    __shared__ float s_max;
-    // Simple serial reduction (thread 0)
-    if (threadIdx.x == 0) {
-        float m = -FLT_MAX;
-        for (int j = 0; j < seq_len; j++) m = fmaxf(m, scores[j]);
-        s_max = m;
+    // Optimized warp-level max reduction
+    __shared__ float warp_maxes[32];
+    int lane = threadIdx.x % warpSize;
+    int warp_id = threadIdx.x / warpSize;
+
+    // Warp-level reduction
+    for (int offset = warpSize / 2; offset > 0; offset >>= 1) {
+        max_score = fmaxf(max_score, __shfl_down_sync(0xffffffff, max_score, offset));
     }
+
+    // Store warp results
+    if (lane == 0) warp_maxes[warp_id] = max_score;
+    __syncthreads();
+
+    // Final reduction across warps
+    if (warp_id == 0) {
+        max_score = (lane < (blockDim.x + warpSize - 1) / warpSize) ? warp_maxes[lane] : -FLT_MAX;
+        for (int offset = warpSize / 2; offset > 0; offset >>= 1) {
+            max_score = fmaxf(max_score, __shfl_down_sync(0xffffffff, max_score, offset));
+        }
+    }
+
+    __shared__ float s_max;
+    if (threadIdx.x == 0) s_max = max_score;
     __syncthreads();
 
     // Step 2: softmax
@@ -76,12 +106,28 @@ __global__ void attention_kernel(
     }
     __syncthreads();
 
-    __shared__ float s_sum;
-    if (threadIdx.x == 0) {
-        float s = 0.0f;
-        for (int j = 0; j < seq_len; j++) s += scores[j];
-        s_sum = s;
+    // Optimized warp-level sum reduction
+    __shared__ float warp_sums[32];
+
+    // Warp-level reduction
+    for (int offset = warpSize / 2; offset > 0; offset >>= 1) {
+        sum_exp += __shfl_down_sync(0xffffffff, sum_exp, offset);
     }
+
+    // Store warp results
+    if (lane == 0) warp_sums[warp_id] = sum_exp;
+    __syncthreads();
+
+    // Final reduction across warps
+    if (warp_id == 0) {
+        sum_exp = (lane < (blockDim.x + warpSize - 1) / warpSize) ? warp_sums[lane] : 0.0f;
+        for (int offset = warpSize / 2; offset > 0; offset >>= 1) {
+            sum_exp += __shfl_down_sync(0xffffffff, sum_exp, offset);
+        }
+    }
+
+    __shared__ float s_sum;
+    if (threadIdx.x == 0) s_sum = sum_exp;
     __syncthreads();
 
     float inv_sum = 1.0f / s_sum;

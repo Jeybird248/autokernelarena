@@ -1,0 +1,30 @@
+000 (16962175.000.000) 2026-03-21 17:02:35 Job submitted from host: <10.15.2.1:9618?PrivAddr=%3c172.22.0.101:9618%3fsock%3dschedd_3827_9508%3e&PrivNet=internal.cluster.is.localnet&addrs=10.15.2.1-9618&alias=sched.cluster.is.localnet&noUDP&sock=schedd_3827_9508>
+...
+001 (16962175.000.000) 2026-03-21 17:02:51 Job executing on host: <172.22.2.198:9618?addrs=172.22.2.198-9618&alias=g198.internal.cluster.is.localnet&noUDP&sock=startd_4675_3d58>
+...
+006 (16962175.000.000) 2026-03-21 17:03:00 Image size of job updated: 2488184
+	23  -  MemoryUsage of job (MB)
+	23040  -  ResidentSetSize of job (KB)
+...
+006 (16962175.000.000) 2026-03-21 17:04:54 Image size of job updated: 3715104
+	23  -  MemoryUsage of job (MB)
+	23040  -  ResidentSetSize of job (KB)
+...
+005 (16962175.000.000) 2026-03-21 17:04:55 Job terminated.
+	(1) Normal termination (return value 255)
+		Usr 0 00:02:16, Sys 0 00:00:14  -  Run Remote Usage
+		Usr 0 00:00:00, Sys 0 00:00:00  -  Run Local Usage
+		Usr 0 00:02:16, Sys 0 00:00:14  -  Total Remote Usage
+		Usr 0 00:00:00, Sys 0 00:00:00  -  Total Local Usage
+	0  -  Run Bytes Sent By Job
+	0  -  Run Bytes Received By Job
+	0  -  Total Bytes Sent By Job
+	0  -  Total Bytes Received By Job
+	Partitionable Resources :    Usage   Request Allocated 
+	   Cpus                 :                  4         4 
+	   Disk (KB)            :    40000 209715200 223437423 
+	   Gpus (Average)       :                  0         0 
+	   Memory (MB)          :       23     16384     16384 
+
+	Job terminated of its own accord at 2026-03-21T16:04:54Z with exit-code 255.
+...

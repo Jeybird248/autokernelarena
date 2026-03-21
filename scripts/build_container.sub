@@ -1,0 +1,37 @@
+# HTCondor job — Build the AutoKernel Arena Apptainer container
+#
+# Submit from the autokernelarena root:
+#   cd /path/to/autokernelarena && condor_submit scripts/build_container.sub
+#
+# The .sif will be written to /fast/$USER/arena_container.sif
+# (login node /home quota is too small for the build)
+
+universe = vanilla
+executable = /usr/bin/apptainer
+
+arguments = build --fakeroot \
+            /fast/$ENV(USER)/arena_container.sif \
+            $ENV(PWD)/arena_container.def
+
+should_transfer_files = NO
+stream_output = True
+stream_error = True
+getenv = True
+
+error  = logs/build.$(Cluster).err
+output = logs/build.$(Cluster).out
+log    = logs/build.$(Cluster).log
+
+# Build needs lots of disk for the CUDA image + pip downloads
+request_cpus   = 4
+request_memory = 16G
+request_disk   = 200G
+
+# No GPU needed for building
+request_gpus = 0
+
++BypassLXCfs = "true"
+
+environment = "APPTAINER_TMPDIR=/tmp SINGULARITY_TMPDIR=/tmp"
+
+queue

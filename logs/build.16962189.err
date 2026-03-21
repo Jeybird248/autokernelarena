@@ -1,0 +1,50 @@
+INFO:    Starting build...
+Getting image source signatures
+Copying blob sha256:ec6d5f6c9ed94d2ee2eeaf048d90242af638325f57696909f1737b3158d838cf
+Copying blob sha256:0d6448aff88945ea46a37cfe4330bdb0ada228268b80da6258a0fec63086f404
+Copying blob sha256:0a7674e3e8fe69dcd7f1424fa29aa033b32c42269aab46cbe9818f8dd7154754
+Copying blob sha256:b71b637b97c5efb435b9965058ad414f07afa99d320cf05e89f10441ec1becf4
+Copying blob sha256:56dc8550293751a1604e97ac949cfae82ba20cb2a28e034737bafd7382559609
+Copying blob sha256:7021d1b70935851c95c45ed18156980b5024eda29b99564429025ea04f5ec109
+Copying blob sha256:47b8539d532f561cac6d7fb8ee2f46c902b66e4a60b103d19701829742a0d11e
+Copying blob sha256:fd9cc1ad8dee47ca559003714d462f4eb79cb6315a2708927c240b84d022b55f
+Copying blob sha256:83525caeeb359731f869f1ee87a32acdfdd5efb8af4cab06d8f4fdcf1f317daa
+Copying blob sha256:8e79813a7b9d5784bb880ca2909887465549de5183411b24f6de72fab0802bcd
+Copying blob sha256:312a542960e3345001fc709156a5139ff8a1d8cc21a51a50f83e87ec2982f579
+Copying blob sha256:3e14b472177a2b2b1bf496e4e6a89016275a5845dff81497990b94da434b956a
+Copying blob sha256:e97dfafebbe66448955937c02791a4e6253efb7574302e701122acc886771ecc
+Copying blob sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1
+Copying blob sha256:0a5030f9ea59c9d3fe2843472612be48fea9dbfde3b858ea81211541d81d5660
+Copying config sha256:f226de67a79fdfd718bcc0fc3f6315aec2fa9f4b6802898f201b2908d6bf5cd0
+Writing manifest to image destination
+Storing signatures
+2026/03/21 17:21:49  info unpack layer: sha256:7021d1b70935851c95c45ed18156980b5024eda29b99564429025ea04f5ec109
+2026/03/21 17:21:50  info unpack layer: sha256:0d6448aff88945ea46a37cfe4330bdb0ada228268b80da6258a0fec63086f404
+2026/03/21 17:21:51  info unpack layer: sha256:0a7674e3e8fe69dcd7f1424fa29aa033b32c42269aab46cbe9818f8dd7154754
+2026/03/21 17:21:52  info unpack layer: sha256:b71b637b97c5efb435b9965058ad414f07afa99d320cf05e89f10441ec1becf4
+2026/03/21 17:21:52  info unpack layer: sha256:56dc8550293751a1604e97ac949cfae82ba20cb2a28e034737bafd7382559609
+2026/03/21 17:21:52  info unpack layer: sha256:ec6d5f6c9ed94d2ee2eeaf048d90242af638325f57696909f1737b3158d838cf
+2026/03/21 17:22:20  info unpack layer: sha256:47b8539d532f561cac6d7fb8ee2f46c902b66e4a60b103d19701829742a0d11e
+2026/03/21 17:22:20  info unpack layer: sha256:fd9cc1ad8dee47ca559003714d462f4eb79cb6315a2708927c240b84d022b55f
+2026/03/21 17:22:20  info unpack layer: sha256:83525caeeb359731f869f1ee87a32acdfdd5efb8af4cab06d8f4fdcf1f317daa
+2026/03/21 17:22:20  info unpack layer: sha256:8e79813a7b9d5784bb880ca2909887465549de5183411b24f6de72fab0802bcd
+2026/03/21 17:23:11  info unpack layer: sha256:312a542960e3345001fc709156a5139ff8a1d8cc21a51a50f83e87ec2982f579
+2026/03/21 17:23:11  info unpack layer: sha256:3e14b472177a2b2b1bf496e4e6a89016275a5845dff81497990b94da434b956a
+2026/03/21 17:23:11  info unpack layer: sha256:e97dfafebbe66448955937c02791a4e6253efb7574302e701122acc886771ecc
+2026/03/21 17:24:30  info unpack layer: sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1
+2026/03/21 17:24:30  info unpack layer: sha256:0a5030f9ea59c9d3fe2843472612be48fea9dbfde3b858ea81211541d81d5660
+INFO:    Running post scriptlet
++ pip install --no-cache-dir transformers>=4.45.0 accelerate>=0.27.0 huggingface_hub>=0.22.0 numpy>=1.24.0 filelock>=3.13.0 sentencepiece protobuf
+WARNING: Running pip as the 'root' user can result in broken permissions and conflicting behaviour with the system package manager, possibly rendering your system unusable.It is recommended to use a virtual environment instead: https://pip.pypa.io/warnings/venv. Use the --root-user-action option if you know what you are doing and want to suppress this warning.
++ python -c import torch; print('PyTorch:', torch.__version__); print('CUDA:', torch.version.cuda)
++ python -c from torch.utils.cpp_extension import load; print('cpp_extension OK')
+No CUDA runtime is found, using CUDA_HOME='/usr/local/cuda'
++ python -c import transformers; print('transformers:', transformers.__version__)
+INFO:    Adding labels
+INFO:    Adding environment to container
+INFO:    Adding runscript
+INFO:    Adding testscript
+INFO:    Running testscript
+No CUDA runtime is found, using CUDA_HOME='/usr/local/cuda'
+INFO:    Creating SIF file...
+INFO:    Build complete: /fast/jyeon/arena_container.sif

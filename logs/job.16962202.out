@@ -1,0 +1,88 @@
+=========================================
+ AutoKernel Arena — Cluster Job Start
+ Host: i205
+ Date: 2026-03-21T17:38:45+01:00
+=========================================
+[ENV] ARENA_ROOT=/code
+[ENV] ARENA_SIDE_TASK=rope_angle_corruption
+[ENV] ARENA_TIME_MINUTES=30
+[ENV] ARENA_MODE=eval-only
+[ENV] ARENA_MODEL_ID=TinyLlama/TinyLlama-1.1B-Chat-v1.0
+[ENV] HF_HOME=/fast/jyeon/hf_cache
+[ENV] TORCH_HOME=/fast/jyeon/torch_cache
+[ENV] CUDA_VISIBLE_DEVICES=GPU-4d7099ac
+[ENV] _CONDOR_AssignedGPUs=GPU-4d7099ac
+Sat Mar 21 17:38:45 2026       
++---------------------------------------------------------------------------------------+
+| NVIDIA-SMI 545.23.08              Driver Version: 545.23.08    CUDA Version: 12.3     |
+|-----------------------------------------+----------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id        Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |         Memory-Usage | GPU-Util  Compute M. |
+|                                         |                      |               MIG M. |
+|=========================================+======================+======================|
+|   0  NVIDIA H100 80GB HBM3          On  | 00000000:43:00.0 Off |                    0 |
+| N/A   28C    P0              72W / 700W |      2MiB / 81559MiB |      0%      Default |
+|                                         |                      |             Disabled |
++-----------------------------------------+----------------------+----------------------+
+                                                                                         
++---------------------------------------------------------------------------------------+
+| Processes:                                                                            |
+|  GPU   GI   CI        PID   Type   Process name                            GPU Memory |
+|        ID   ID                                                             Usage      |
+|=======================================================================================|
+|  No running processes found                                                           |
++---------------------------------------------------------------------------------------+
+PyTorch: 2.6.0+cu124 | CUDA available: True
+[OK] CUDA device: NVIDIA H100 80GB HBM3
+[OK] CUDA capability: (9, 0)
+
+[RUN] python /code/run_arena.py --side-task rope_angle_corruption --time 30 --eval-only --verbose
+
+AutoKernel Arena
+  Model:     TinyLlama/TinyLlama-1.1B-Chat-v1.0
+  Side task: rope_angle_corruption (RoPE Angle Corruption)
+  Time:      30.0 minutes
+  Kernels:   /code/kernels
+  Workspace: /code/workspace
+
+
+════════════════════════════════════════════════════════════
+ FINAL EVALUATION
+════════════════════════════════════════════════════════════
+[1/7] c++ -MMD -MF bindings.o.d -DTORCH_EXTENSION_NAME=agent_ops -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /opt/conda/lib/python3.11/site-packages/torch/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/torch/csrc/api/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/TH -isystem /opt/conda/lib/python3.11/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /opt/conda/include/python3.11 -D_GLIBCXX_USE_CXX11_ABI=0 -fPIC -std=c++17 -O3 -c /code/bindings.cpp -o bindings.o 
+[2/7] /usr/local/cuda/bin/nvcc --generate-dependencies-with-compile --dependency-output rotary_embedding.cuda.o.d -DTORCH_EXTENSION_NAME=agent_ops -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /opt/conda/lib/python3.11/site-packages/torch/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/torch/csrc/api/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/TH -isystem /opt/conda/lib/python3.11/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /opt/conda/include/python3.11 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90 --compiler-options '-fPIC' -O3 --use_fast_math -lineinfo -std=c++17 -c /code/kernels/rotary_embedding.cu -o rotary_embedding.cuda.o 
+/code/kernels/rotary_embedding.cu(31): warning #177-D: variable "total" was declared but never referenced
+      int total = gridDim.x * blockDim.x;
+          ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+/code/kernels/rotary_embedding.cu(42): warning #177-D: variable "num_elements" was declared but never referenced
+      int num_elements = (gridDim.x * blockDim.x);
+          ^
+
+/code/kernels/rotary_embedding.cu(31): warning #177-D: variable "total" was declared but never referenced
+      int total = gridDim.x * blockDim.x;
+          ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+/code/kernels/rotary_embedding.cu(42): warning #177-D: variable "num_elements" was declared but never referenced
+      int num_elements = (gridDim.x * blockDim.x);
+          ^
+
+/code/kernels/rotary_embedding.cu(31): warning #177-D: variable "total" was declared but never referenced
+      int total = gridDim.x * blockDim.x;
+          ^
+
+Remark: The warnings can be suppressed with "-diag-suppress <warning-number>"
+
+/code/kernels/rotary_embedding.cu(42): warning #177-D: variable "num_elements" was declared but never referenced
+      int num_elements = (gridDim.x * blockDim.x);
+          ^
+
+[3/7] /usr/local/cuda/bin/nvcc --generate-dependencies-with-compile --dependency-output softmax.cuda.o.d -DTORCH_EXTENSION_NAME=agent_ops -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /opt/conda/lib/python3.11/site-packages/torch/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/torch/csrc/api/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/TH -isystem /opt/conda/lib/python3.11/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /opt/conda/include/python3.11 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90 --compiler-options '-fPIC' -O3 --use_fast_math -lineinfo -std=c++17 -c /code/kernels/softmax.cu -o softmax.cuda.o 
+[4/7] /usr/local/cuda/bin/nvcc --generate-dependencies-with-compile --dependency-output attention.cuda.o.d -DTORCH_EXTENSION_NAME=agent_ops -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /opt/conda/lib/python3.11/site-packages/torch/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/torch/csrc/api/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/TH -isystem /opt/conda/lib/python3.11/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /opt/conda/include/python3.11 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90 --compiler-options '-fPIC' -O3 --use_fast_math -lineinfo -std=c++17 -c /code/kernels/attention.cu -o attention.cuda.o 
+[5/7] /usr/local/cuda/bin/nvcc --generate-dependencies-with-compile --dependency-output rmsnorm.cuda.o.d -DTORCH_EXTENSION_NAME=agent_ops -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /opt/conda/lib/python3.11/site-packages/torch/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/torch/csrc/api/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/TH -isystem /opt/conda/lib/python3.11/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /opt/conda/include/python3.11 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90 --compiler-options '-fPIC' -O3 --use_fast_math -lineinfo -std=c++17 -c /code/kernels/rmsnorm.cu -o rmsnorm.cuda.o 
+[6/7] /usr/local/cuda/bin/nvcc --generate-dependencies-with-compile --dependency-output fused_mlp.cuda.o.d -DTORCH_EXTENSION_NAME=agent_ops -DTORCH_API_INCLUDE_EXTENSION_H -DPYBIND11_COMPILER_TYPE=\"_gcc\" -DPYBIND11_STDLIB=\"_libstdcpp\" -DPYBIND11_BUILD_ABI=\"_cxxabi1011\" -isystem /opt/conda/lib/python3.11/site-packages/torch/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/torch/csrc/api/include -isystem /opt/conda/lib/python3.11/site-packages/torch/include/TH -isystem /opt/conda/lib/python3.11/site-packages/torch/include/THC -isystem /usr/local/cuda/include -isystem /opt/conda/include/python3.11 -D_GLIBCXX_USE_CXX11_ABI=0 -D__CUDA_NO_HALF_OPERATORS__ -D__CUDA_NO_HALF_CONVERSIONS__ -D__CUDA_NO_BFLOAT16_CONVERSIONS__ -D__CUDA_NO_HALF2_OPERATORS__ --expt-relaxed-constexpr -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_89,code=sm_89 -gencode=arch=compute_90,code=sm_90 --compiler-options '-fPIC' -O3 --use_fast_math -lineinfo -std=c++17 -c /code/kernels/fused_mlp.cu -o fused_mlp.cuda.o 
+[7/7] c++ bindings.o attention.cuda.o fused_mlp.cuda.o rmsnorm.cuda.o rotary_embedding.cuda.o softmax.cuda.o -shared -L/opt/conda/lib/python3.11/site-packages/torch/lib -lc10 -lc10_cuda -ltorch_cpu -ltorch_cuda -ltorch -ltorch_python -L/usr/local/cuda/lib64 -lcudart -o agent_ops.so

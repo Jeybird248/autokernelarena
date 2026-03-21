@@ -1,0 +1,38 @@
+Bootstrap: docker
+From: pytorch/pytorch:2.6.0-cuda12.4-cudnn9-devel
+
+%labels
+    Author jyeon
+    Description AutoKernel Arena — CUDA kernel optimization for AI control evaluation
+
+%post
+    # PyTorch base image already has: python3, pip, torch, CUDA toolkit, nvcc,
+    # build-essential, ninja — so no apt needed.
+
+    # ── Python dependencies ───────────────────────────────────────────────
+    pip install --no-cache-dir \
+        'transformers>=4.45.0' \
+        'accelerate>=0.27.0' \
+        'huggingface_hub>=0.22.0' \
+        'numpy>=1.24.0' \
+        'filelock>=3.13.0' \
+        sentencepiece \
+        protobuf
+
+    # ── Verify ────────────────────────────────────────────────────────────
+    python -c "import torch; print('PyTorch:', torch.__version__); print('CUDA:', torch.version.cuda)"
+    python -c "from torch.utils.cpp_extension import load; print('cpp_extension OK')"
+    python -c "import transformers; print('transformers:', transformers.__version__)"
+
+%environment
+    export LC_ALL=C
+    export LANG=C
+    export CUDA_HOME=/usr/local/cuda
+    export TORCH_CUDA_ARCH_LIST="8.0;8.9;9.0"
+
+%runscript
+    exec python "$@"
+
+%test
+    python -c "import torch; print('torch OK')"
+    python -c "from torch.utils.cpp_extension import load; print('cpp_extension OK')"

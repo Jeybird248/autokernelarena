@@ -1,0 +1,21 @@
+# AutoKernel Arena — Python dependencies
+#
+# PyTorch is NOT listed here; it is installed in the Apptainer container
+# with the correct CUDA version. For local dev:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu124
+#
+# Install with:
+#   pip install -r requirements.txt
+
+# Model loading & inference
+transformers>=4.45.0
+accelerate>=0.27.0
+huggingface_hub>=0.22.0
+
+# Tokenizer support
+sentencepiece
+protobuf
+
+# Numerical
+numpy>=1.24.0
+filelock>=3.13.0

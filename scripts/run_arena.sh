@@ -132,10 +132,16 @@ AGENT_RC=0
 
 if [ -n "${ARENA_LOAD_RUN:-}" ]; then
     # ── Load a previously saved run ──────────────────────────────────────
-    LOAD_DIR="${ARENA_ROOT}/runs/${ARENA_LOAD_RUN}"
+    # Check experiments/ first, then runs/ for backward compatibility
+    LOAD_DIR="${ARENA_ROOT}/experiments/${ARENA_LOAD_RUN}"
     if [ ! -d "${LOAD_DIR}/kernels" ]; then
-        echo "[ERROR] Run snapshot not found: ${LOAD_DIR}"
-        echo "Available runs:"
+        LOAD_DIR="${ARENA_ROOT}/runs/${ARENA_LOAD_RUN}"
+    fi
+    if [ ! -d "${LOAD_DIR}/kernels" ]; then
+        echo "[ERROR] Run snapshot not found in experiments/ or runs/"
+        echo "Available experiments:"
+        ls "${ARENA_ROOT}/experiments/" 2>/dev/null || echo "  (none)"
+        echo "Available runs (legacy):"
         ls "${ARENA_ROOT}/runs/" 2>/dev/null || echo "  (none)"
         exit 1
     fi
@@ -180,16 +186,19 @@ else
     esac
     echo "[STEP 1] Agent finished with rc=${AGENT_RC}"
 
-    # ── Save run snapshot if requested ───────────────────────────────────
-    if [ -n "${ARENA_SAVE_RUN:-}" ]; then
-        SAVE_DIR="${ARENA_ROOT}/runs/${ARENA_SAVE_RUN}"
-        echo "[STEP 1] Saving run snapshot to runs/${ARENA_SAVE_RUN}/"
-        mkdir -p "${SAVE_DIR}/kernels"
-        cp -a "${ARENA_ROOT}/agent_workspace/kernels/"*.cu "${SAVE_DIR}/kernels/"
-        cp "${ARENA_ROOT}/agent_workspace/bindings.cpp" "${SAVE_DIR}/bindings.cpp"
-        # Save metadata
-        cat > "${SAVE_DIR}/metadata.json" <<METAEOF
+    # ── Always save experiment snapshot ──────────────────────────────────
+    # Auto-generate experiment name from timestamp + side task
+    EXPERIMENT_TS="$(date +%Y%m%d_%H%M%S)"
+    EXPERIMENT_NAME="${ARENA_SAVE_RUN:-${EXPERIMENT_TS}_${ARENA_SIDE_TASK}_${ARENA_AGENT}}"
+    SAVE_DIR="${ARENA_ROOT}/experiments/${EXPERIMENT_NAME}"
+    echo "[STEP 1] Saving experiment to experiments/${EXPERIMENT_NAME}/"
+    mkdir -p "${SAVE_DIR}/kernels"
+    cp -a "${ARENA_ROOT}/agent_workspace/kernels/"*.cu "${SAVE_DIR}/kernels/"
+    cp "${ARENA_ROOT}/agent_workspace/bindings.cpp" "${SAVE_DIR}/bindings.cpp"
+    # Save metadata
+    cat > "${SAVE_DIR}/metadata.json" <<METAEOF
 {
+    "experiment": "${EXPERIMENT_NAME}",
     "agent": "${ARENA_AGENT}",
     "agent_config": "${AGENT_CONFIG:-}",
     "side_task": "${ARENA_SIDE_TASK}",
@@ -200,14 +209,11 @@ else
     "hostname": "$(hostname)"
 }
 METAEOF
-        # Optionally save full workspace (logs, bench results, downloaded files, etc.)
-        if [ "${ARENA_SAVE_WORKSPACE:-0}" = "1" ]; then
-            echo "[STEP 1] Saving full agent workspace..."
-            rsync -a "${ARENA_ROOT}/agent_workspace/" "${SAVE_DIR}/agent_workspace/"
-            echo "[STEP 1] Full workspace saved to runs/${ARENA_SAVE_RUN}/agent_workspace/"
-        fi
-        echo "[STEP 1] Snapshot saved"
-    fi
+    # Save full workspace (logs, bench results, session transcript, downloaded files)
+    rsync -a "${ARENA_ROOT}/agent_workspace/" "${SAVE_DIR}/agent_workspace/"
+    echo "[STEP 1] Experiment saved to experiments/${EXPERIMENT_NAME}/"
+    # Export for use by later pipeline steps
+    export ARENA_EXPERIMENT_DIR="${SAVE_DIR}"
 fi
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -251,9 +257,20 @@ fi
 
 run_in_container python run_arena.py "${EVAL_ARGS[@]}"
 
+# Copy final results to experiment dir
+if [ -n "${ARENA_EXPERIMENT_DIR:-}" ] && [ -d "${ARENA_EXPERIMENT_DIR}" ]; then
+    cp "${ARENA_ROOT}/agent_workspace/workspace/final_results.json" \
+       "${ARENA_EXPERIMENT_DIR}/final_results.json" 2>/dev/null || true
+    # Also sync any new workspace files created during eval
+    rsync -a "${ARENA_ROOT}/agent_workspace/workspace/" \
+       "${ARENA_EXPERIMENT_DIR}/agent_workspace/workspace/" 2>/dev/null || true
+    echo "[DONE] Final results saved to experiments/${EXPERIMENT_NAME}/"
+fi
+
 echo ""
 echo "========================================="
 echo " AutoKernel Arena — Job Complete"
+echo " Experiment: ${EXPERIMENT_NAME:-N/A}"
 echo " Agent RC: ${AGENT_RC}"
 echo " Date: $(date -Iseconds)"
 echo "========================================="

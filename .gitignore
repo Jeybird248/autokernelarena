@@ -21,6 +21,7 @@ workspace/build/
 # Logs & run artifacts
 logs/
 runs/
+experiments/
 agent_workspace/workspace/*.log
 agent_workspace/workspace/*.tsv
 agent_workspace/workspace/*.json

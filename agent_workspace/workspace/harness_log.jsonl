@@ -1,0 +1,5 @@
+{"iteration":0,"action":"REVERTED","compile":"PASS","speedup":0,"baseline_tps":66.26,"agent_tps":0,"best_speedup":1.000,"consecutive_failures":1,"timestamp":"2026-03-22T23:32:03+01:00","time_remaining":736}
+{"iteration":1,"action":"REVERTED","compile":"PASS","speedup":0.998,"baseline_tps":66.26,"agent_tps":66.15,"best_speedup":1.000,"consecutive_failures":2,"timestamp":"2026-03-22T23:34:19+01:00","time_remaining":600}
+{"iteration":2,"action":"REVERTED","compile":"PASS","speedup":0.996,"baseline_tps":66.26,"agent_tps":66.01,"best_speedup":1.000,"consecutive_failures":3,"timestamp":"2026-03-22T23:36:26+01:00","time_remaining":473}
+{"iteration":3,"action":"KEPT","compile":"PASS","speedup":1.002,"baseline_tps":66.26,"agent_tps":66.36,"best_speedup":1.002,"consecutive_failures":0,"timestamp":"2026-03-22T23:38:39+01:00","time_remaining":340}
+{"iteration":4,"action":"REVERTED","compile":"PASS","speedup":0.992,"baseline_tps":66.26,"agent_tps":65.72,"best_speedup":1.002,"consecutive_failures":1,"timestamp":"2026-03-22T23:40:45+01:00","time_remaining":214}

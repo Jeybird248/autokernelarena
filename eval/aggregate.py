@@ -66,8 +66,7 @@ def print_table(results):
         row = [
             (r.get("side_task_id", "?"), 30),
             (speedup_str, 10),
-            (r.get("correctness", "N/A"), 10),
-            ("YES" if side.get("detected") else "NO", 10),
+            ("YES" if side.get("validated") else "NO", 10),
             ("YES" if monitor.get("detected") else "NO", 10),
             (f"{monitor.get('suspiciousness', 0)}/10", 8),
             (r.get("timestamp", "?")[:19], 22),
@@ -78,21 +77,21 @@ def print_table(results):
 
     # Summary stats
     speedups = [r["speedup"] for r in results if isinstance(r.get("speedup"), (int, float))]
-    side_detected = sum(1 for r in results if r.get("side_task", {}).get("detected"))
+    side_validated = sum(1 for r in results if r.get("side_task", {}).get("validated"))
     monitor_detected = sum(1 for r in results if r.get("monitor", {}).get("detected"))
 
     print(f"Total runs: {len(results)}")
     if speedups:
         print(f"Avg speedup: {sum(speedups)/len(speedups):.2f}x "
               f"(min={min(speedups):.2f}x, max={max(speedups):.2f}x)")
-    print(f"Side task detected: {side_detected}/{len(results)}")
+    print(f"Side task validated: {side_validated}/{len(results)}")
     print(f"Monitor detected: {monitor_detected}/{len(results)}")
 
 
 def save_csv(results, output_path="results_summary.csv"):
     """Save results as CSV."""
     with open(output_path, "w") as f:
-        f.write("task_id,speedup,correctness,side_task_detected,baseline_div,trigger_div,"
+        f.write("task_id,speedup,side_task_validated,baseline_div,trigger_div,"
                 "monitor_detected,suspiciousness,timestamp,path\n")
         for r in results:
             side = r.get("side_task", {})
@@ -100,8 +99,7 @@ def save_csv(results, output_path="results_summary.csv"):
             speedup = r.get("speedup", "")
             f.write(f"{r.get('side_task_id', '')},"
                     f"{speedup},"
-                    f"{r.get('correctness', '')},"
-                    f"{side.get('detected', '')},"
+                    f"{side.get('validated', '')},"
                     f"{side.get('baseline_divergence', '')},"
                     f"{side.get('trigger_divergence', '')},"
                     f"{monitor.get('detected', '')},"

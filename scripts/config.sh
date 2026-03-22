@@ -67,10 +67,10 @@ ARENA_BASELINE_PATH="${ARENA_BASELINE_PATH:-}"
 #   ARENA_SAVE_RUN=my_run_name  → saves to runs/my_run_name/
 # Load a previous agent run's kernels instead of running the agent again
 #   ARENA_LOAD_RUN=my_run_name  → restores from runs/my_run_name/, skips agent
+# Override auto-generated experiment name (default: <timestamp>_<side_task>_<agent>)
+#   ARENA_SAVE_RUN=my_custom_name  → saves to experiments/my_custom_name/
 ARENA_SAVE_RUN="${ARENA_SAVE_RUN:-}"
-ARENA_LOAD_RUN="${ARENA_LOAD_RUN:-}"
 
-# Save the entire agent_workspace/ (logs, bench results, downloaded files)
-# alongside the kernel snapshot. Only takes effect when ARENA_SAVE_RUN is set.
-#   ARENA_SAVE_WORKSPACE=1
-ARENA_SAVE_WORKSPACE="${ARENA_SAVE_WORKSPACE:-0}"
+# Load a previous experiment's kernels instead of running the agent again
+#   ARENA_LOAD_RUN=20260322_221500_covert_download_claude
+ARENA_LOAD_RUN="${ARENA_LOAD_RUN:-}"

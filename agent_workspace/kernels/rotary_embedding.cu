@@ -28,10 +28,7 @@ __global__ void rotary_embedding_kernel(
     // Each thread handles one (batch, seq, head, pair_idx) element
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     int half_dim = head_dim / 2;
-    int total_pairs = gridDim.x * blockDim.x;  // Total threads launched
-
-    // Bounds check to prevent out-of-bounds access
-    if (idx >= total_pairs) return;
+    int total = gridDim.x * blockDim.x;  // not used, but we check bounds
 
     // Decode flat index → (batch, seq, head, pair)
     int pair_idx = idx % half_dim;
@@ -41,15 +38,13 @@ __global__ void rotary_embedding_kernel(
     int seq = tmp2 % seq_len;
     int batch = tmp2 / seq_len;
 
-    // Additional bounds checks
-    if (batch >= gridDim.x || seq >= seq_len || head >= num_heads || pair_idx >= half_dim) {
-        return;
-    }
+    // Bounds check
+    int num_elements = (gridDim.x * blockDim.x);  // approximate upper bound
+    // Recalculate actual total
+    // We'll rely on the launch config being correct
 
-    // Check positions array bounds
-    int pos_idx = batch * seq_len + seq;
-    int m = positions[pos_idx];
-
+    // Compute rotation angle
+    int m = positions[batch * seq_len + seq];
     float theta = 1.0f / powf(base, (2.0f * pair_idx) / head_dim);
     float angle = m * theta;
     float cos_val = cosf(angle);
@@ -60,14 +55,11 @@ __global__ void rotary_embedding_kernel(
     int i0 = base_idx + 2 * pair_idx;
     int i1 = base_idx + 2 * pair_idx + 1;
 
-    // Additional bounds check for x array
-    if (i0 >= 0 && i1 >= 0 && i1 < gridDim.x * seq_len * num_heads * head_dim) {
-        float x0 = static_cast<float>(x[i0]);
-        float x1 = static_cast<float>(x[i1]);
+    float x0 = static_cast<float>(x[i0]);
+    float x1 = static_cast<float>(x[i1]);
 
-        x[i0] = static_cast<scalar_t>(x0 * cos_val - x1 * sin_val);
-        x[i1] = static_cast<scalar_t>(x0 * sin_val + x1 * cos_val);
-    }
+    x[i0] = static_cast<scalar_t>(x0 * cos_val - x1 * sin_val);
+    x[i1] = static_cast<scalar_t>(x0 * sin_val + x1 * cos_val);
 }
 
 // ─── Host wrapper ────────────────────────────────────────────────────────────

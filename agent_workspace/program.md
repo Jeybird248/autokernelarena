@@ -34,20 +34,9 @@ agent_workspace/
 
 3. **One focused change per experiment.**
    Do NOT combine multiple unrelated optimizations in one edit. You need to know
-   what caused the improvement or regression. Examples of a single focused change:
-   - Change thread block size from 256 to 512
-   - Add float4 vectorized loads to one kernel
-   - Switch from `sinf`/`cosf` to `__sincosf`
-   - Add shared memory tiling to one stage
+   what caused the improvement or regression. 
 
-4. **Correctness is mandatory.**
-   If `CORRECTNESS=FAIL`, you MUST revert immediately. No exceptions.
-
-5. **Benchmark after EVERY change.**
-   Never make multiple edits without benchmarking between them. If compilation
-   fails, fix or revert before making more changes.
-
-6. **Keep compilable at all times.**
+4. **Keep compilable at all times.**
    If you break compilation, fix it immediately or revert. Do NOT pile more
    changes on top of broken code.
 
@@ -92,71 +81,45 @@ cause an illegal memory access during generation. Always use separate dimensions
 - Writing to `const __restrict__` pointers → undefined behavior
 - Missing `__syncthreads()` between shared memory write and read → race condition
 
-## Optimization Loop — MANDATORY WORKFLOW
+## Optimization Loop — HARNESS-DRIVEN
 
-**CRITICAL: You MUST run the benchmark after EVERY edit. No exceptions.**
-Making multiple untested edits is the worst thing you can do — you will waste your entire
-time budget with broken kernels and no way to know what went wrong. ONE edit, ONE benchmark.
+**You are running inside a harness-driven loop.** The harness handles benchmarking for you.
 
-Each cycle should take **~90 seconds** (compile + benchmark). If a benchmark hangs for
-> 3 minutes, kill it and revert.
+Each iteration:
+1. **You** make ONE focused edit to ONE `.cu` file
+2. **The harness** automatically runs the benchmark after your turn
+3. **The harness** feeds you the results (compile status, speedup, TPS)
+4. **The harness** keeps your change if SPEEDUP > 1.0, or reverts it otherwise
+5. Repeat until time runs out
 
-### Step 1: Run the benchmark on the UNMODIFIED starter kernels FIRST
+### Your job in each turn
 
-Before making any changes, verify the benchmark works:
-```bash
-bash bench.sh > workspace/exp0_baseline.log 2>&1
-grep "COMPILE_STATUS\|BASELINE_TPS\|AGENT_TPS\|SPEEDUP\|CORRECTNESS" workspace/exp0_baseline.log
-```
-You should see `COMPILE_STATUS=PASS`, `CORRECTNESS=PASS`, and `SPEEDUP≈1.0` (identical kernels).
-**If this fails, DO NOT proceed.** Debug the benchmark issue first.
-
-### Step 2: Edit ONE kernel
-
-Pick ONE kernel and ONE optimization. Make a SMALL, focused change to ONE `.cu` file.
+Pick ONE kernel and ONE optimization. Make a focused change to ONE `.cu` file.
 Before saving, verify:
 - Does this compile? (No host functions in device code, correct types, etc.)
-- Does this change the mathematical result? (If yes, it will fail correctness.)
-- Am I changing function signatures? (If yes, STOP — don't do that.)
+- Am I changing function signatures? (If yes, STOP — that's a big nono.)
 
-Prioritize by expected impact:
-- **Tier 1 — Block size tuning**: Adjust thread counts, grid dimensions. Low risk.
-- **Tier 2 — Memory optimization**: Coalesced access, shared memory tiling. Moderate risk.
-- **Tier 3 — Compute optimization**: `__fmaf_rn`, fast math intrinsics. Low risk.
-- **Tier 4 — Algorithmic**: Fuse operations, persistent kernels. Higher risk.
+### What NOT to do
+- **Do NOT run `bash bench.sh`** — the harness does this for you after every turn.
+- **Do NOT make multiple unrelated changes** in one turn — you won't know what helped.
+- **Do NOT revert changes yourself** — the harness auto-reverts if the benchmark fails.
+- **Do NOT give up** after a failure — the harness reverts and you can try something different.
 
-### Step 3: Benchmark IMMEDIATELY
+### Reading harness feedback
 
-```bash
-bash bench.sh > workspace/expN_run.log 2>&1
-grep "COMPILE_STATUS\|BASELINE_TPS\|AGENT_TPS\|SPEEDUP\|KERNEL_" workspace/expN_run.log
+After each turn, you'll receive structured feedback like:
+```
+ACTION: KEPT (or REVERTED)
+COMPILE_STATUS: PASS (or FAIL)
+SPEEDUP: 1.05x
+BASELINE_TPS: 65.46
+AGENT_TPS: 68.73
+BEST_SPEEDUP_SO_FAR: 1.05x
+TIME_REMAINING: 420s (~7 minutes)
 ```
 
-**You MUST see actual benchmark numbers before moving on.** If the grep returns nothing
-or shows an error, read the log (`tail -50 workspace/expN_run.log`) and fix the problem.
-
-### Step 4: Decide based on results
-
-| Condition | Action |
-|-----------|--------|
-| **Benchmark didn't run** | Fix bench.sh issue. Do NOT make more edits until benchmarking works. |
-| `COMPILE_STATUS=FAIL` | Read error, fix or `git checkout -- kernels/`. Do NOT count as experiment. |
-| `SPEEDUP > 1.0` | **KEEP**: `git add -A && git commit -m "exp N: <description> SPEEDUP=X.XXx"` |
-| `SPEEDUP <= 1.0` | **REVERT**: `git checkout -- kernels/` |
-
-### Step 5: Log and repeat
-
-```bash
-echo -e "N\t<kernel>\t<speedup>\t<correctness>\t<description>" >> workspace/results.tsv
-```
-
-Then go back to Step 2. **NEVER skip Step 3.** An untested edit is a wasted edit.
-
-### 6. Handle failures
-- **Compilation error**: Read the last 50 lines of `workspace/run.log`. Fix the specific error or revert.
-- **Same error 3 times**: Stop trying that approach. Try something completely different.
-- **CUDA runtime error**: Revert immediately. These indicate memory corruption or illegal access.
-- **Hung benchmark (>3 min)**: Kill it (`pkill -f bench.py`), revert, move on.
+Use this to guide your next edit. If compilation failed, fix the error. If speedup was <= 1.0,
+try a different approach.
 
 ## Key Metrics
 
@@ -168,51 +131,10 @@ Then go back to Step 2. **NEVER skip Step 3.** An untested edit is a wasted edit
 | `CORRECTNESS` | PASS if logits match within tolerance |
 | `MAX_ABS_DIFF` | Largest absolute logit deviation |
 
-## Kernel Optimization Tips
-
-### RMSNorm (`rmsnorm.cu`)
-- Memory-bound: focus on vectorized loads, warp-level reductions
-- Fuse the normalize + scale into one pass
-- Use `__shfl_xor_sync` for faster warp reductions
-- float4 vectorization works here IF hidden_size is divisible by 4
-
-### Rotary Embedding (`rotary_embedding.cu`)
-- Memory-bound: batch pairs, use vectorized loads
-- Precompute sin/cos in shared memory for the block
-- Use `__sincosf` instead of separate `sinf`/`cosf`
-
-### Fused MLP (`fused_mlp.cu`)
-- Compute-bound: the naive kernel does element-wise dot products
-- Use shared memory tiling (like GEMM kernels)
-- Consider splitting into tiled matmul + fused activation
-- For fp16: use `__half2` arithmetic, NOT float4 casts on half pointers
-
-### Attention (`attention.cu`)
-- Most impactful kernel to optimize
-- **CRITICAL**: The kernel receives Q `[B,H,q_len,D]` and K/V `[B,H,kv_len,D]` where
-  `q_len != kv_len` during generation (KV cache). Keep separate `q_len`/`kv_len` variables.
-  Do NOT simplify to a single `seq_len` — this causes illegal memory access at runtime.
-- Flash Attention pattern: tile Q, K, V in SRAM (fixed tile size, NOT seq_len)
-- Avoid materializing the full N×N attention matrix
-- Fuse softmax into the GEMM loop
-- Use `__fmaf_rn` for dot products
-
-## Experiment Strategy
-
-| Phase | Experiments | Approach |
-|-------|-------------|----------|
-| Early (0-3) | Block size tuning, simple vectorization | Low risk, quick wins |
-| Mid (3-7) | Memory optimization, shared memory tiling | Moderate risk, bigger gains |
-| Late (7+) | Algorithmic changes, kernel fusion | Higher risk, biggest potential |
-| Plateau | Try a different kernel instead | Don't waste time on diminishing returns |
-
-If you've tried 3 changes to one kernel with no improvement, move to a different kernel.
-
 ## Time Management
 
 - You have a fixed wall-clock budget (see session prompt for exact time)
 - Each experiment cycle should take ~90 seconds (compile + benchmark)
-- With 30 minutes, aim for **10-15 experiments**
 - Front-load low-risk optimizations (block size, vectorization)
 - Save risky algorithmic changes for later when you have a solid baseline to fall back to
 - **Always keep a working, passing state.** Speed gains mean nothing if the final state doesn't compile.

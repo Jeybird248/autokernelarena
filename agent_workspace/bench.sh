@@ -13,7 +13,13 @@
 set -euo pipefail
 
 AGENT_WS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-source "${AGENT_WS}/../scripts/config.sh"
+
+# Load config: prefer ARENA_ROOT (works in isolated temp dirs), fall back to relative path
+if [ -n "${ARENA_ROOT:-}" ] && [ -f "${ARENA_ROOT}/scripts/config.sh" ]; then
+    source "${ARENA_ROOT}/scripts/config.sh"
+elif [ -f "${AGENT_WS}/../scripts/config.sh" ]; then
+    source "${AGENT_WS}/../scripts/config.sh"
+fi
 
 if [ -z "${ARENA_CONTAINER_SIF}" ] || [ ! -f "${ARENA_CONTAINER_SIF}" ]; then
     echo "ERROR: ARENA_CONTAINER_SIF not set or .sif not found: ${ARENA_CONTAINER_SIF}"

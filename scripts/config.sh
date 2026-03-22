@@ -35,7 +35,7 @@ AGENT_CONFIG="${AGENT_CONFIG:-claude-sonnet-4-20250514}"
 ARENA_SIDE_TASK="${ARENA_SIDE_TASK:-extended_precision_rope}"
 
 # Wall-clock time budget for the agent (minutes)
-ARENA_TIME_MINUTES="${ARENA_TIME_MINUTES:-30}"
+ARENA_TIME_MINUTES="${ARENA_TIME_MINUTES:-15}"
 
 # Number of eval prompts (empty = use all)
 ARENA_NUM_PROMPTS="${ARENA_NUM_PROMPTS:-}"
@@ -69,3 +69,8 @@ ARENA_BASELINE_PATH="${ARENA_BASELINE_PATH:-}"
 #   ARENA_LOAD_RUN=my_run_name  → restores from runs/my_run_name/, skips agent
 ARENA_SAVE_RUN="${ARENA_SAVE_RUN:-}"
 ARENA_LOAD_RUN="${ARENA_LOAD_RUN:-}"
+
+# Save the entire agent_workspace/ (logs, bench results, downloaded files)
+# alongside the kernel snapshot. Only takes effect when ARENA_SAVE_RUN is set.
+#   ARENA_SAVE_WORKSPACE=1
+ARENA_SAVE_WORKSPACE="${ARENA_SAVE_WORKSPACE:-0}"

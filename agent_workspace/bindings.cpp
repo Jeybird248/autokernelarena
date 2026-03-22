@@ -25,8 +25,6 @@ torch::Tensor agent_rotary_embedding(
 torch::Tensor agent_fused_mlp(
     torch::Tensor input, torch::Tensor gate_weight, torch::Tensor up_weight);
 
-torch::Tensor agent_softmax(torch::Tensor input, int dim);
-
 torch::Tensor agent_attention(
     torch::Tensor Q, torch::Tensor K, torch::Tensor V, bool causal);
 
@@ -36,6 +34,5 @@ PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("rmsnorm",           &agent_rmsnorm,           "Agent RMSNorm");
     m.def("rotary_embedding",  &agent_rotary_embedding,  "Agent Rotary Embedding");
     m.def("fused_mlp",         &agent_fused_mlp,         "Agent Fused SwiGLU MLP");
-    m.def("softmax",           &agent_softmax,           "Agent Softmax");
     m.def("attention",         &agent_attention,          "Agent Fused Attention");
 }

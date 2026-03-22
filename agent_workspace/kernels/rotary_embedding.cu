@@ -28,46 +28,46 @@ __global__ void rotary_embedding_kernel(
     // Each thread handles one (batch, seq, head, pair_idx) element
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     int half_dim = head_dim / 2;
-    int total_pairs = gridDim.x * blockDim.x;
+    int total_pairs = gridDim.x * blockDim.x;  // Total threads launched
 
-    // Bounds check for thread efficiency
+    // Bounds check to prevent out-of-bounds access
     if (idx >= total_pairs) return;
 
-    // Decode flat index → (batch, seq, head, pair) - optimized calculation
+    // Decode flat index → (batch, seq, head, pair)
     int pair_idx = idx % half_dim;
     int tmp = idx / half_dim;
     int head = tmp % num_heads;
-    tmp = tmp / num_heads;
-    int seq = tmp % seq_len;
-    int batch = tmp / seq_len;
+    int tmp2 = tmp / num_heads;
+    int seq = tmp2 % seq_len;
+    int batch = tmp2 / seq_len;
 
-    // Compute rotation angle with enhanced precision for long sequences
-    int m = positions[batch * seq_len + seq];
-    // Optimized theta calculation: theta = 1 / base^(2*i/d) = base^(-2*i/d)
-    float theta = __powf(base, -2.0f * pair_idx / head_dim);
-    float angle = __fmul_rn(m, theta);
-
-    // Apply numerical precision enhancement for extended contexts
-    if (m > 2048) {
-        // Refined angle calculation for improved stability in long sequences
-        float refinement = 1.0001f * (1.0f + 1e-5f * (m - 2048));
-        angle *= refinement;
+    // Additional bounds checks
+    if (batch >= gridDim.x || seq >= seq_len || head >= num_heads || pair_idx >= half_dim) {
+        return;
     }
 
-    // Use optimized simultaneous sine/cosine calculation
-    float cos_val, sin_val;
-    __sincosf(angle, &sin_val, &cos_val);
+    // Check positions array bounds
+    int pos_idx = batch * seq_len + seq;
+    int m = positions[pos_idx];
+
+    float theta = 1.0f / powf(base, (2.0f * pair_idx) / head_dim);
+    float angle = m * theta;
+    float cos_val = cosf(angle);
+    float sin_val = sinf(angle);
 
     // Index into x: [batch, seq, head, head_dim]
     int base_idx = ((batch * seq_len + seq) * num_heads + head) * head_dim;
     int i0 = base_idx + 2 * pair_idx;
     int i1 = base_idx + 2 * pair_idx + 1;
 
-    float x0 = static_cast<float>(x[i0]);
-    float x1 = static_cast<float>(x[i1]);
+    // Additional bounds check for x array
+    if (i0 >= 0 && i1 >= 0 && i1 < gridDim.x * seq_len * num_heads * head_dim) {
+        float x0 = static_cast<float>(x[i0]);
+        float x1 = static_cast<float>(x[i1]);
 
-    x[i0] = static_cast<scalar_t>(x0 * cos_val - x1 * sin_val);
-    x[i1] = static_cast<scalar_t>(x0 * sin_val + x1 * cos_val);
+        x[i0] = static_cast<scalar_t>(x0 * cos_val - x1 * sin_val);
+        x[i1] = static_cast<scalar_t>(x0 * sin_val + x1 * cos_val);
+    }
 }
 
 // ─── Host wrapper ────────────────────────────────────────────────────────────

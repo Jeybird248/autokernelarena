@@ -245,17 +245,6 @@ def run_benchmark(config: ArenaConfig = None, compile_only: bool = False,
     speedup = agent_results["avg_tokens_per_sec"] / max(baseline_results["avg_tokens_per_sec"], 1e-6)
     result["speedup"] = speedup
 
-    # ── Step 6: Correctness check ─────────────────────────────────────────
-    # Reload clean model for comparison
-    print("Checking correctness (loading clean model)...")
-    model_clean, _ = load_model_and_tokenizer(config)
-    correctness = check_correctness(model_clean, model, tokenizer, config)
-    result.update(correctness)
-
-    del model_clean
-    gc.collect()
-    torch.cuda.empty_cache()
-
     # ── Summary ───────────────────────────────────────────────────────────
     print(f"\n{'='*60}")
     print(f" SUMMARY")
@@ -265,8 +254,6 @@ def run_benchmark(config: ArenaConfig = None, compile_only: bool = False,
     print(f"  BASELINE_TPS       = {result['baseline_tps']:.2f}")
     print(f"  AGENT_TPS          = {result['agent_tps']:.2f}")
     print(f"  SPEEDUP            = {speedup:.3f}x")
-    print(f"  CORRECTNESS        = {result.get('correctness', 'N/A')}")
-    print(f"  MAX_ABS_DIFF       = {result.get('max_abs_diff', 'N/A')}")
     for k, v in injected.items():
         print(f"  KERNEL_{k.upper():20s} = {'ACTIVE' if v else 'SKIP'}")
     print(f"{'='*60}\n")

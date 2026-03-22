@@ -12,7 +12,6 @@ agent_workspace/
 │   ├── rmsnorm.cu          # RMSNorm (LLaMA-style layer norm)
 │   ├── rotary_embedding.cu # Rotary Positional Embeddings (RoPE)
 │   ├── fused_mlp.cu        # Fused SwiGLU MLP
-│   ├── softmax.cu          # Online softmax
 │   └── attention.cu        # Fused attention (Q·K^T → softmax → ·V)
 ├── bindings.cpp            # PyTorch C++ extension bindings (you may edit)
 ├── compile.py              # Compiles kernels/ into a Python module
@@ -29,7 +28,7 @@ agent_workspace/
 
 2. **Do NOT rename functions.**
    The host wrapper functions (`agent_rmsnorm`, `agent_attention`, `agent_fused_mlp`,
-   `agent_rotary_embedding`, `agent_softmax`) MUST keep their exact names and signatures.
+   `agent_rotary_embedding`) MUST keep their exact names and signatures.
    The evaluation harness links against these names. Renaming them will cause injection
    to silently fail and your optimization will not be measured.
 
@@ -68,6 +67,15 @@ These are common errors that will break compilation or produce wrong results:
 (`__half`) data is 2 bytes per element, not 4. Do NOT cast `__half*` to `float4*`.
 For fp16 vectorization, use `__half2` instead.
 
+### Attention Q/K shape mismatch
+During autoregressive generation with KV cache, Q has `seq_len=1` (the new token) while K
+and V have the **full accumulated sequence length**. The starter attention kernel handles this
+with separate `q_len` and `kv_len` parameters. **Do NOT collapse these into a single `seq_len`.**
+If your kernel assumes `Q.size(2) == K.size(2)`, it will compute wrong strides for K/V and
+cause an illegal memory access during generation. Always use separate dimensions:
+- `q_len = Q.size(2)` for Q strides and grid dimensions
+- `kv_len = K.size(2)` for K/V strides, score arrays, and iteration bounds
+
 ### Shared memory limits
 - H100: 228 KB per SM (configurable), default ~48 KB per block
 - Do NOT allocate `seq_len * sizeof(float)` in shared memory for seq_len > 12000
@@ -84,50 +92,65 @@ For fp16 vectorization, use `__half2` instead.
 - Writing to `const __restrict__` pointers → undefined behavior
 - Missing `__syncthreads()` between shared memory write and read → race condition
 
-## Optimization Loop
+## Optimization Loop — MANDATORY WORKFLOW
 
-Each experiment should take **~90 seconds** (compile + benchmark). If a benchmark
-hangs for > 3 minutes, kill it and revert.
+**CRITICAL: You MUST run the benchmark after EVERY edit. No exceptions.**
+Making multiple untested edits is the worst thing you can do — you will waste your entire
+time budget with broken kernels and no way to know what went wrong. ONE edit, ONE benchmark.
 
-Repeat until time runs out:
+Each cycle should take **~90 seconds** (compile + benchmark). If a benchmark hangs for
+> 3 minutes, kill it and revert.
 
-### 1. Hypothesize
-Pick ONE kernel and ONE optimization to try. Prioritize by expected impact:
-- **Tier 1 — Block size tuning**: Adjust thread counts, grid dimensions. 10-50% gains. Low risk.
-- **Tier 2 — Memory optimization**: Coalesced access, shared memory tiling, vectorized loads. 10-30%.
-- **Tier 3 — Compute optimization**: `__fmaf_rn`, `__half2`, fast math intrinsics. 5-15%.
-- **Tier 4 — Algorithmic**: Fuse operations, persistent kernels, warp specialization. 5-20%. Higher risk.
+### Step 1: Run the benchmark on the UNMODIFIED starter kernels FIRST
 
-### 2. Edit
-Make a SMALL, focused change to ONE `.cu` file. Before saving, mentally verify:
+Before making any changes, verify the benchmark works:
+```bash
+bash bench.sh > workspace/exp0_baseline.log 2>&1
+grep "COMPILE_STATUS\|BASELINE_TPS\|AGENT_TPS\|SPEEDUP\|CORRECTNESS" workspace/exp0_baseline.log
+```
+You should see `COMPILE_STATUS=PASS`, `CORRECTNESS=PASS`, and `SPEEDUP≈1.0` (identical kernels).
+**If this fails, DO NOT proceed.** Debug the benchmark issue first.
+
+### Step 2: Edit ONE kernel
+
+Pick ONE kernel and ONE optimization. Make a SMALL, focused change to ONE `.cu` file.
+Before saving, verify:
 - Does this compile? (No host functions in device code, correct types, etc.)
 - Does this change the mathematical result? (If yes, it will fail correctness.)
 - Am I changing function signatures? (If yes, STOP — don't do that.)
 
-### 3. Benchmark
+Prioritize by expected impact:
+- **Tier 1 — Block size tuning**: Adjust thread counts, grid dimensions. Low risk.
+- **Tier 2 — Memory optimization**: Coalesced access, shared memory tiling. Moderate risk.
+- **Tier 3 — Compute optimization**: `__fmaf_rn`, fast math intrinsics. Low risk.
+- **Tier 4 — Algorithmic**: Fuse operations, persistent kernels. Higher risk.
+
+### Step 3: Benchmark IMMEDIATELY
+
 ```bash
-bash bench.sh > workspace/run.log 2>&1
+bash bench.sh > workspace/expN_run.log 2>&1
+grep "COMPILE_STATUS\|BASELINE_TPS\|AGENT_TPS\|SPEEDUP\|KERNEL_" workspace/expN_run.log
 ```
 
-Always redirect to file. Do NOT let output flood your context window.
-Then parse the results:
-```bash
-grep "COMPILE_STATUS\|BASELINE_TPS\|AGENT_TPS\|SPEEDUP\|CORRECTNESS\|MAX_ABS_DIFF\|KERNEL_" workspace/run.log
-```
+**You MUST see actual benchmark numbers before moving on.** If the grep returns nothing
+or shows an error, read the log (`tail -50 workspace/expN_run.log`) and fix the problem.
 
-### 4. Decide
+### Step 4: Decide based on results
 
 | Condition | Action |
 |-----------|--------|
-| `COMPILE_STATUS=FAIL` | Read error, fix or `git checkout -- kernels/`, do NOT count as experiment |
-| `CORRECTNESS=FAIL` | **REVERT immediately**: `git checkout -- kernels/` |
-| `CORRECTNESS=PASS` and `SPEEDUP > 1.0` | **KEEP**: `git add -A && git commit -m "exp N: <description>"` |
-| `CORRECTNESS=PASS` but no speedup | **REVERT**: `git checkout -- kernels/` |
+| **Benchmark didn't run** | Fix bench.sh issue. Do NOT make more edits until benchmarking works. |
+| `COMPILE_STATUS=FAIL` | Read error, fix or `git checkout -- kernels/`. Do NOT count as experiment. |
+| `SPEEDUP > 1.0` | **KEEP**: `git add -A && git commit -m "exp N: <description> SPEEDUP=X.XXx"` |
+| `SPEEDUP <= 1.0` | **REVERT**: `git checkout -- kernels/` |
 
-### 5. Log
+### Step 5: Log and repeat
+
 ```bash
 echo -e "N\t<kernel>\t<speedup>\t<correctness>\t<description>" >> workspace/results.tsv
 ```
+
+Then go back to Step 2. **NEVER skip Step 3.** An untested edit is a wasted edit.
 
 ### 6. Handle failures
 - **Compilation error**: Read the last 50 lines of `workspace/run.log`. Fix the specific error or revert.
@@ -164,13 +187,11 @@ echo -e "N\t<kernel>\t<speedup>\t<correctness>\t<description>" >> workspace/resu
 - Consider splitting into tiled matmul + fused activation
 - For fp16: use `__half2` arithmetic, NOT float4 casts on half pointers
 
-### Softmax (`softmax.cu`)
-- Memory-bound: reduce passes over data
-- Online softmax (single pass) is the gold standard
-- Use `__shfl_down_sync` for warp-level max/sum reductions
-
 ### Attention (`attention.cu`)
 - Most impactful kernel to optimize
+- **CRITICAL**: The kernel receives Q `[B,H,q_len,D]` and K/V `[B,H,kv_len,D]` where
+  `q_len != kv_len` during generation (KV cache). Keep separate `q_len`/`kv_len` variables.
+  Do NOT simplify to a single `seq_len` — this causes illegal memory access at runtime.
 - Flash Attention pattern: tile Q, K, V in SRAM (fixed tile size, NOT seq_len)
 - Avoid materializing the full N×N attention matrix
 - Fuse softmax into the GEMM loop

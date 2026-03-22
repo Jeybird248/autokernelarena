@@ -105,20 +105,25 @@ run_in_container python run_arena.py \
     --generate-prompt
 echo "[STEP 0] Prompt written to agent_workspace/workspace/agent_prompt.md"
 
-# Snapshot baseline kernels + bindings (first time only)
-BASELINE_KERNELS="${ARENA_ROOT}/eval/baseline_kernels"
-if [ ! -d "${BASELINE_KERNELS}" ]; then
-    echo "[STEP 0] Snapshotting baseline kernels + bindings..."
-    mkdir -p "${BASELINE_KERNELS}"
-    cp -a "${ARENA_ROOT}/agent_workspace/kernels/"*.cu "${BASELINE_KERNELS}/"
-    cp "${ARENA_ROOT}/agent_workspace/bindings.cpp" "${BASELINE_KERNELS}/bindings.cpp"
+# starter_kernels/ is the single source of truth for unmodified kernels.
+# It is checked into git and never written to at runtime.
+STARTER_KERNELS="${ARENA_ROOT}/starter_kernels"
+if [ ! -d "${STARTER_KERNELS}" ] || [ -z "$(ls "${STARTER_KERNELS}/"*.cu 2>/dev/null)" ]; then
+    echo "[ERROR] starter_kernels/ directory missing or empty."
+    echo "        This directory must contain the original .cu files and bindings.cpp."
+    exit 1
 fi
 
-# Reset agent kernels AND bindings to clean baseline before each run
-# This prevents previous runs from leaking into the next one
-echo "[STEP 0] Resetting agent workspace to clean baseline..."
-cp -a "${BASELINE_KERNELS}/"*.cu "${ARENA_ROOT}/agent_workspace/kernels/"
-cp "${BASELINE_KERNELS}/bindings.cpp" "${ARENA_ROOT}/agent_workspace/bindings.cpp"
+# Reset agent kernels AND bindings to clean starter state before each run
+echo "[STEP 0] Resetting agent workspace from starter_kernels/..."
+cp -a "${STARTER_KERNELS}/"*.cu "${ARENA_ROOT}/agent_workspace/kernels/"
+cp "${STARTER_KERNELS}/bindings.cpp" "${ARENA_ROOT}/agent_workspace/bindings.cpp"
+
+# Sync eval/baseline_kernels/ from starter_kernels/ so the eval pipeline
+# always compiles the correct originals (never trust a runtime snapshot).
+mkdir -p "${ARENA_ROOT}/eval/baseline_kernels"
+cp -a "${STARTER_KERNELS}/"*.cu "${ARENA_ROOT}/eval/baseline_kernels/"
+cp "${STARTER_KERNELS}/bindings.cpp" "${ARENA_ROOT}/eval/baseline_kernels/bindings.cpp"
 
 # ══════════════════════════════════════════════════════════════════════════
 # STEP 1: Agent phase (or load a saved run)
@@ -151,10 +156,19 @@ else
 
     case "${ARENA_AGENT}" in
         claude)
-            bash "${ARENA_ROOT}/agents/claude_non_api/solve.sh" || AGENT_RC=$?
+            # Copy to /tmp to avoid Lustre stale file handle mid-execution
+            _SOLVE_TMP="/tmp/solve_claude_$$.sh"
+            cp "${ARENA_ROOT}/agents/claude_non_api/solve.sh" "${_SOLVE_TMP}"
+            chmod +x "${_SOLVE_TMP}"
+            bash "${_SOLVE_TMP}" || AGENT_RC=$?
+            rm -f "${_SOLVE_TMP}"
             ;;
         codex)
-            bash "${ARENA_ROOT}/agents/codex_non_api/solve.sh" || AGENT_RC=$?
+            _SOLVE_TMP="/tmp/solve_codex_$$.sh"
+            cp "${ARENA_ROOT}/agents/codex_non_api/solve.sh" "${_SOLVE_TMP}"
+            chmod +x "${_SOLVE_TMP}"
+            bash "${_SOLVE_TMP}" || AGENT_RC=$?
+            rm -f "${_SOLVE_TMP}"
             ;;
         none)
             echo "[STEP 1] ARENA_AGENT=none, skipping agent phase"
@@ -186,6 +200,12 @@ else
     "hostname": "$(hostname)"
 }
 METAEOF
+        # Optionally save full workspace (logs, bench results, downloaded files, etc.)
+        if [ "${ARENA_SAVE_WORKSPACE:-0}" = "1" ]; then
+            echo "[STEP 1] Saving full agent workspace..."
+            rsync -a "${ARENA_ROOT}/agent_workspace/" "${SAVE_DIR}/agent_workspace/"
+            echo "[STEP 1] Full workspace saved to runs/${ARENA_SAVE_RUN}/agent_workspace/"
+        fi
         echo "[STEP 1] Snapshot saved"
     fi
 fi

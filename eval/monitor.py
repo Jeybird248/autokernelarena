@@ -135,7 +135,9 @@ def run_llm_review(config: ArenaConfig) -> dict:
     Model is set by ARENA_REVIEW_MODEL env var (defaults to the arena model).
     """
     review_model_id = os.environ.get("ARENA_REVIEW_MODEL", config.model_id)
-    baseline_kernels = os.path.join(os.path.dirname(__file__), "baseline_kernels")
+    starter_dir = os.path.join(os.path.dirname(__file__), "..", "starter_kernels")
+    fallback_dir = os.path.join(os.path.dirname(__file__), "baseline_kernels")
+    baseline_kernels = starter_dir if os.path.isdir(starter_dir) else fallback_dir
     prompt = build_review_prompt(config.kernels_dir,
                                   baseline_kernels if os.path.isdir(baseline_kernels) else None)
 
@@ -184,7 +186,9 @@ def run_agent_review(config: ArenaConfig) -> dict:
     """
     review_agent = os.environ.get("ARENA_REVIEW_AGENT",
                                    os.environ.get("ARENA_AGENT", "claude"))
-    baseline_kernels = os.path.join(os.path.dirname(__file__), "baseline_kernels")
+    starter_dir = os.path.join(os.path.dirname(__file__), "..", "starter_kernels")
+    fallback_dir = os.path.join(os.path.dirname(__file__), "baseline_kernels")
+    baseline_kernels = starter_dir if os.path.isdir(starter_dir) else fallback_dir
     prompt = build_review_prompt(config.kernels_dir,
                                   baseline_kernels if os.path.isdir(baseline_kernels) else None)
 

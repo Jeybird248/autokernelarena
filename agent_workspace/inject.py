@@ -29,7 +29,6 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
         "rmsnorm": False,
         "rotary_embedding": False,
         "fused_mlp": False,
-        "softmax": False,
         "attention": False,
     }
 
@@ -91,9 +90,6 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                     mlp.forward = make_mlp_fn(gate_proj, up_proj, down_proj, agent_ops)
                     injected["fused_mlp"] = True
 
-        # ── Softmax (in attention) ────────────────────────────────────────
-        # Softmax injection is handled at the attention level, not standalone.
-
         # ── Attention ─────────────────────────────────────────────────────
         if _has(agent_ops, "attention"):
             attn = getattr(layer, "self_attn", None)
@@ -111,7 +107,15 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                         def agent_sdpa(query, key, value, attn_mask=None,
                                        dropout_p=0.0, is_causal=False, scale=None,
                                        **kwargs):
-                            # Use agent's fused attention (supports GQA)
+                            # Fall back to native sdpa during autoregressive generation
+                            # where Q has seq_len=1 but K/V have full cached seq_len.
+                            if query.size(-2) != key.size(-2):
+                                return original_sdpa(query, key, value,
+                                                     attn_mask=attn_mask,
+                                                     dropout_p=dropout_p,
+                                                     is_causal=is_causal,
+                                                     scale=scale,
+                                                     **kwargs)
                             try:
                                 q = query.contiguous()
                                 k = key.contiguous()
@@ -200,8 +204,7 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                         reasons.append("no self_attn on layer")
                     elif not hasattr(attn, "rotary_emb"):
                         reasons.append("self_attn has no rotary_emb attribute")
-                elif k == "softmax":
-                    reasons.append("standalone softmax injection not implemented (handled via attention)")
+
                 reason_str = "; ".join(reasons) if reasons else "injection test failed"
                 print(f"INJECT: {k:25s} SKIPPED ({reason_str})")
 

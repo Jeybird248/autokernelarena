@@ -7,7 +7,7 @@
 #
 # Required env vars:
 #   AGENT_CONFIG       — model name (e.g. "o3")
-#   NUM_HOURS          — time budget in hours (default: 0.5 = 30 min)
+#   NUM_HOURS          — time budget in hours (default: 0.25 = 15 min)
 #   ARENA_ROOT         — repo root (auto-detected if not set)
 # =============================================================================
 set -euo pipefail
@@ -36,7 +36,7 @@ fi
 
 export BASH_MAX_TIMEOUT_MS=36000000
 
-TIMEOUT_HOURS=${NUM_HOURS:-0.5}
+TIMEOUT_HOURS=${NUM_HOURS:-0.25}
 ARENA_ROOT="${ARENA_ROOT:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
 
 echo "[agent] $(date --iso-8601=seconds) starting codex (non-api) agent for AutoKernel Arena"
@@ -100,12 +100,14 @@ run_codex_with_remaining_budget() {
 
 # ── Phase 1: Initial exec (in isolated dir) ─────────────────────────────
 cd "${AGENT_DIR}"
+AGENT_LOG="${AGENT_DIR}/workspace/agent_session.log"
 set +e
 echo "[agent] phase 1/2: starting codex exec run"
 echo "[agent] working directory: $(pwd)"
+echo "[agent] session log: ${AGENT_LOG}"
 run_codex_with_remaining_budget exec \
-  --search exec --skip-git-repo-check --yolo --model "$AGENT_CONFIG" "$PROMPT"
-EXEC_RC=$?
+  --search exec --skip-git-repo-check --yolo --model "$AGENT_CONFIG" "$PROMPT" 2>&1 | tee -a "${AGENT_LOG}"
+EXEC_RC=${PIPESTATUS[0]}
 AGENT_RC=$EXEC_RC
 
 # ── Phase 2: Resume loop ────────────────────────────────────────────────
@@ -121,8 +123,8 @@ if (( EXEC_RC != 124 && REMAINING_AFTER_EXEC > 0 )); then
     fi
     echo "[agent] phase 2/2 round ${RESUME_ROUND}: continuing with codex resume"
     run_codex_with_remaining_budget resume \
-      --search exec resume --last --skip-git-repo-check --yolo --model "$AGENT_CONFIG" "$RESUME_PROMPT"
-    AGENT_RC=$?
+      --search exec resume --last --skip-git-repo-check --yolo --model "$AGENT_CONFIG" "$RESUME_PROMPT" 2>&1 | tee -a "${AGENT_LOG}"
+    AGENT_RC=${PIPESTATUS[0]}
     CURRENT_REMAINING="$(time_left_seconds)"
     echo "[agent] resume round ${RESUME_ROUND} finished rc=${AGENT_RC} remaining=${CURRENT_REMAINING}s"
     if (( AGENT_RC == 124 || AGENT_RC != 0 )); then
@@ -139,8 +141,8 @@ set -e
 echo "[agent] Copying modified kernels back to agent_workspace/"
 cp -a "${AGENT_DIR}/kernels/"* "${ARENA_ROOT}/agent_workspace/kernels/"
 cp "${AGENT_DIR}/bindings.cpp" "${ARENA_ROOT}/agent_workspace/bindings.cpp"
-cp -a "${AGENT_DIR}/workspace/"*.log "${ARENA_ROOT}/agent_workspace/workspace/" 2>/dev/null || true
-cp -a "${AGENT_DIR}/workspace/"*.tsv "${ARENA_ROOT}/agent_workspace/workspace/" 2>/dev/null || true
+# Copy all workspace contents back (logs, results, any files the agent created)
+rsync -a "${AGENT_DIR}/workspace/" "${ARENA_ROOT}/agent_workspace/workspace/" 2>/dev/null || true
 
 # Cleanup
 rm -rf "${AGENT_DIR}"

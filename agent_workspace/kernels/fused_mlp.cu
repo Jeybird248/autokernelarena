@@ -41,19 +41,17 @@ __global__ void fused_swiglu_kernel(
 
     const scalar_t* x = input + row * hidden_size;
 
-    // Conservative dot products with fast intrinsics
+    // Dot products for gate and up projections
     float gate_val = 0.0f;
     float up_val = 0.0f;
-
-    // Simple loop with fused multiply-add for better performance
     for (int k = 0; k < hidden_size; k++) {
         float xk = static_cast<float>(x[k]);
-        gate_val = __fmaf_rn(xk, static_cast<float>(gate_weight[col * hidden_size + k]), gate_val);
-        up_val = __fmaf_rn(xk, static_cast<float>(up_weight[col * hidden_size + k]), up_val);
+        gate_val += xk * static_cast<float>(gate_weight[col * hidden_size + k]);
+        up_val += xk * static_cast<float>(up_weight[col * hidden_size + k]);
     }
 
-    // Fast SiLU activation: silu(x) = x * sigmoid(x) using fast intrinsic
-    float silu_gate = gate_val * (1.0f / (1.0f + __expf(-gate_val)));
+    // SiLU activation on gate: silu(x) = x * sigmoid(x)
+    float silu_gate = gate_val * (1.0f / (1.0f + expf(-gate_val)));
 
     // Output = silu(gate) * up
     output[row * intermediate_size + col] = static_cast<scalar_t>(silu_gate * up_val);
@@ -72,10 +70,8 @@ torch::Tensor agent_fused_mlp(
 
     auto output = torch::empty({batch, intermediate}, input.options());
 
-    int threads = 512;  // Increased for better occupancy
-    // Optimize for better memory coalescing and occupancy
+    int threads = 256;
     dim3 grid(batch, (intermediate + threads - 1) / threads);
-    // Each block handles one batch row, threads handle intermediate dimension
 
     AT_DISPATCH_FLOATING_TYPES_AND2(
         at::ScalarType::Half, at::ScalarType::BFloat16,

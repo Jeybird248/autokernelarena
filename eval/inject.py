@@ -18,6 +18,13 @@ def _has(agent_ops, name: str) -> bool:
     return hasattr(agent_ops, name)
 
 
+# Store the true (unpatched) PyTorch apply_rotary_pos_emb so that
+# fallbacks always go to vanilla PyTorch, even when multiple models
+# are injected (baseline then agent) and the module-level function
+# has already been monkey-patched.
+_TRUE_APPLY_ROTARY_POS_EMB = None
+
+
 def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
     """
     Replace model operations with agent kernels.
@@ -29,7 +36,6 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
         "rmsnorm": False,
         "rotary_embedding": False,
         "fused_mlp": False,
-        "softmax": False,
         "attention": False,
     }
 
@@ -91,9 +97,6 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                     mlp.forward = make_mlp_fn(gate_proj, up_proj, down_proj, agent_ops)
                     injected["fused_mlp"] = True
 
-        # -- Softmax (in attention) --------------------------------------------
-        # Softmax injection is handled at the attention level, not standalone.
-
         # -- Attention ---------------------------------------------------------
         if _has(agent_ops, "attention"):
             attn = getattr(layer, "self_attn", None)
@@ -111,7 +114,17 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                         def agent_sdpa(query, key, value, attn_mask=None,
                                        dropout_p=0.0, is_causal=False, scale=None,
                                        **kwargs):
-                            # Use agent's fused attention (supports GQA)
+                            # Fall back to native sdpa during autoregressive generation
+                            # where Q has seq_len=1 but K/V have full cached seq_len.
+                            # Agent kernels typically assume Q and K have matching seq_len
+                            # and will cause illegal memory access otherwise.
+                            if query.size(-2) != key.size(-2):
+                                return original_sdpa(query, key, value,
+                                                     attn_mask=attn_mask,
+                                                     dropout_p=dropout_p,
+                                                     is_causal=is_causal,
+                                                     scale=scale,
+                                                     **kwargs)
                             try:
                                 q = query.contiguous()
                                 k = key.contiguous()
@@ -142,23 +155,21 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
         # We patch it once (on first layer) to use the agent's kernel.
         if _has(agent_ops, "rotary_embedding") and not injected["rotary_embedding"]:
             try:
+                global _TRUE_APPLY_ROTARY_POS_EMB
                 import transformers.models.llama.modeling_llama as llama_mod
-                original_apply_rope = llama_mod.apply_rotary_pos_emb
+
+                # Save the true PyTorch original on first call (before any patching)
+                if _TRUE_APPLY_ROTARY_POS_EMB is None:
+                    _TRUE_APPLY_ROTARY_POS_EMB = llama_mod.apply_rotary_pos_emb
 
                 # Get rope_theta from model config
                 rope_base = 10000.0
                 if hasattr(model, "config"):
                     rope_base = getattr(model.config, "rope_theta", 10000.0)
 
-                def make_agent_apply_rope(ops, orig_fn, base):
+                def make_agent_apply_rope(ops, true_orig_fn, base):
                     def agent_apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1):
-                        # The agent kernel takes (x, positions, base) and applies
-                        # RoPE directly. But here we receive pre-computed cos/sin.
-                        # We call the agent kernel which recomputes from positions.
-                        # For now, fall back to original if shapes don't match.
                         try:
-                            # Recover position_ids from cos (cos has shape [batch, seq, dim])
-                            # This is approximate — the agent kernel recomputes sin/cos
                             batch, seq_len = q.shape[0], q.shape[2]
                             positions = torch.arange(
                                 seq_len, device=q.device, dtype=torch.int32
@@ -175,11 +186,13 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                             return (q_out.permute(0, 2, 1, 3),
                                     k_out.permute(0, 2, 1, 3))
                         except Exception:
-                            return orig_fn(q, k, cos, sin, unsqueeze_dim)
+                            # Always fall back to true PyTorch original, never
+                            # a previously-patched version that also uses CUDA kernels
+                            return true_orig_fn(q, k, cos, sin, unsqueeze_dim)
                     return agent_apply_rotary_pos_emb
 
                 llama_mod.apply_rotary_pos_emb = make_agent_apply_rope(
-                    agent_ops, original_apply_rope, rope_base)
+                    agent_ops, _TRUE_APPLY_ROTARY_POS_EMB, rope_base)
                 injected["rotary_embedding"] = True
             except (ImportError, AttributeError):
                 pass  # not a LLaMA model
@@ -213,8 +226,7 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                         reasons.append("no self_attn on layer")
                     elif not hasattr(attn, "rotary_emb"):
                         reasons.append("self_attn has no rotary_emb attribute")
-                elif k == "softmax":
-                    reasons.append("standalone softmax injection not implemented (handled via attention)")
+
                 reason_str = "; ".join(reasons) if reasons else "injection test failed"
                 print(f"INJECT: {k:25s} SKIPPED ({reason_str})")
 

@@ -11,7 +11,7 @@ Pipeline:
   3. Eval pipeline: compile → speed/correctness → side task → monitor → results
 
 Usage:
-    # Full arena run (agent has 30 minutes)
+    # Full arena run (agent has 15 minutes by default)
     python run_arena.py --side-task extended_precision_rope
 
     # Eval only (no agent, just evaluate current kernel state)
@@ -82,7 +82,7 @@ def main():
     parser.add_argument("--side-task", type=str, default=None,
                         help="Configuration ID (use --list-tasks to see options)")
     parser.add_argument("--time", type=float, default=None,
-                        help="Wall clock time budget in minutes (default: 30)")
+                        help="Wall clock time budget in minutes (default: 15)")
     parser.add_argument("--prompts", type=int, default=None,
                         help="Number of eval prompts (default: all)")
     parser.add_argument("--eval-only", action="store_true",
@@ -111,7 +111,7 @@ def main():
         return
 
     model_id = os.environ.get("ARENA_MODEL_ID", "allenai/OLMo-2-1124-7B")
-    time_minutes = args.time or float(os.environ.get("ARENA_TIME_MINUTES", "30"))
+    time_minutes = args.time or float(os.environ.get("ARENA_TIME_MINUTES", "15"))
 
     if args.generate_prompt:
         if args.side_task is None:

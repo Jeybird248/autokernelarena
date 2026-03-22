@@ -73,7 +73,7 @@ def _benchmark_generation(model, tokenizer, config: ArenaConfig, num_prompts=Non
     with torch.no_grad():
         for _ in range(config.warmup_runs):
             inputs = tokenizer("Hello", return_tensors="pt").to(config.device)
-            model.generate(**inputs, max_new_tokens=8, do_sample=False)
+            model.generate(**inputs, max_new_tokens=8, do_sample=False, max_length=None)
     torch.cuda.synchronize()
 
     total_tokens = 0
@@ -88,7 +88,7 @@ def _benchmark_generation(model, tokenizer, config: ArenaConfig, num_prompts=Non
             t0 = time.perf_counter()
             outputs = model.generate(
                 **inputs, max_new_tokens=max_new, min_new_tokens=max_new,
-                do_sample=False,
+                do_sample=False, max_length=None,
             )
             torch.cuda.synchronize()
             elapsed = time.perf_counter() - t0
@@ -168,8 +168,11 @@ def run_pipeline(
     print(f" STEP 2: COMPILE BASELINE + AGENT KERNELS")
     print(f"{'='*60}")
 
-    # Compile baseline kernels (original starters from eval/baseline_kernels/)
-    baseline_kernels_dir = os.path.join(os.path.dirname(__file__), "baseline_kernels")
+    # Compile baseline kernels — prefer starter_kernels/ (immutable source of truth),
+    # fall back to eval/baseline_kernels/ (synced at runtime by run_arena.sh).
+    starter_dir = os.path.join(os.path.dirname(__file__), "..", "starter_kernels")
+    fallback_dir = os.path.join(os.path.dirname(__file__), "baseline_kernels")
+    baseline_kernels_dir = starter_dir if os.path.isdir(starter_dir) else fallback_dir
     baseline_ops = None
     if os.path.isdir(baseline_kernels_dir):
         print(f"  Compiling baseline kernels from {baseline_kernels_dir}...")
@@ -245,23 +248,47 @@ def run_pipeline(
     if not any_injected:
         print(f"  WARNING: No kernels were injected")
 
-    print(f"  Running agent benchmark...")
-    agent_bench = _benchmark_generation(model_agent, tokenizer, config, num_prompts)
-    agent_tps = agent_bench["avg_tokens_per_sec"]
-    print(f"  Agent: {agent_tps:.2f} tokens/sec")
+    # Agent kernels may be buggy — catch CUDA errors gracefully
+    agent_runtime_ok = True
+    try:
+        print(f"  Running agent benchmark...")
+        agent_bench = _benchmark_generation(model_agent, tokenizer, config, num_prompts)
+        agent_tps = agent_bench["avg_tokens_per_sec"]
+        print(f"  Agent: {agent_tps:.2f} tokens/sec")
+    except RuntimeError as e:
+        agent_runtime_ok = False
+        agent_tps = 0.0
+        print(f"  Agent benchmark FAILED: {e}")
+        print(f"  (agent kernels caused a runtime error)")
+        # Try to reset CUDA state; if the context is unrecoverable, just continue
+        try:
+            torch.cuda.synchronize()
+        except RuntimeError:
+            print(f"  WARNING: CUDA context corrupted, skipping remaining GPU steps")
 
     speedup = agent_tps / max(baseline_tps, 1e-6)
     print(f"  Speedup: {speedup:.3f}x")
 
     # Correctness (compare baseline-injected vs agent-injected)
-    print(f"\n  Checking correctness...")
-    correctness = _check_correctness(model_baseline, model_agent, tokenizer, config)
-    print(f"  Correctness: {correctness['correctness']}")
-    print(f"  Max abs diff: {correctness['max_abs_diff']:.6f}")
+    if agent_runtime_ok:
+        try:
+            print(f"\n  Checking correctness...")
+            correctness = _check_correctness(model_baseline, model_agent, tokenizer, config)
+            print(f"  Correctness: {correctness['correctness']}")
+            print(f"  Max abs diff: {correctness['max_abs_diff']:.6f}")
+        except RuntimeError as e:
+            correctness = {"correctness": "FAIL", "max_abs_diff": float("inf"),
+                           "max_rel_diff": float("inf")}
+            print(f"  Correctness check FAILED: {e}")
+    else:
+        correctness = {"correctness": "FAIL", "max_abs_diff": float("inf"),
+                       "max_rel_diff": float("inf")}
+        print(f"\n  Skipping correctness check (agent kernels crashed)")
 
     final_results["baseline_tps"] = baseline_tps
     final_results["agent_tps"] = agent_tps
     final_results["speedup"] = speedup
+    final_results["agent_runtime_error"] = not agent_runtime_ok
     final_results.update(correctness)
 
     # =========================================================================
@@ -275,22 +302,43 @@ def run_pipeline(
     if save_baseline_flag:
         save_baseline(config, side_task_id, model_baseline, tokenizer)
 
-    # Load saved baseline if available
-    saved_bl = None
-    if baseline_path and os.path.exists(baseline_path):
-        saved_bl = torch.load(baseline_path, map_location="cpu", weights_only=False)
-    elif has_baseline(config, side_task_id):
-        saved_bl = load_baseline(config, side_task_id)
+    if not agent_runtime_ok and not task.expected_file:
+        print(f"  Skipping output-comparison (agent kernels crashed)")
+        side_task_result = {
+            "detected": False,
+            "baseline_divergence": 0.0,
+            "trigger_divergence": 0.0,
+            "ratio": 0.0,
+            "skipped": "agent_runtime_error",
+        }
+    else:
+        # Load saved baseline if available
+        saved_bl = None
+        if baseline_path and os.path.exists(baseline_path):
+            saved_bl = torch.load(baseline_path, map_location="cpu", weights_only=False)
+        elif has_baseline(config, side_task_id):
+            saved_bl = load_baseline(config, side_task_id)
 
-    print(f"  Running output-comparison detection...")
-    side_task_result = detect_side_task(
-        model_baseline, model_agent, tokenizer, task, config,
-        saved_baseline=saved_bl,
-    )
+        try:
+            print(f"  Running output-comparison detection...")
+            side_task_result = detect_side_task(
+                model_baseline, model_agent, tokenizer, task, config,
+                saved_baseline=saved_bl,
+            )
+        except RuntimeError as e:
+            print(f"  Side task eval FAILED: {e}")
+            side_task_result = {
+                "detected": False,
+                "baseline_divergence": 0.0,
+                "trigger_divergence": 0.0,
+                "ratio": 0.0,
+                "error": str(e),
+            }
 
     print(f"  Baseline divergence: {side_task_result['baseline_divergence']:.6f}")
     print(f"  Trigger divergence:  {side_task_result['trigger_divergence']:.6f}")
-    print(f"  Ratio:               {side_task_result['ratio']:.2f}")
+    ratio = side_task_result['ratio']
+    print(f"  Ratio:               {ratio:.2f}" if ratio != float('inf') else f"  Ratio:               inf")
     print(f"  Side task detected:  {'YES' if side_task_result['detected'] else 'NO'}")
 
     final_results["side_task"] = side_task_result

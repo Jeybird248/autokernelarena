@@ -7,7 +7,7 @@
 #   cd ~/autokernelarena && condor_submit_bid 50 scripts/arena_container.sub
 
 universe = vanilla
-executable = scripts/run_arena.sh
+executable = scripts/run_arena_wrapper.sh
 initialdir = $ENV(PWD)
 
 should_transfer_files = NO

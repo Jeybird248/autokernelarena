@@ -9,6 +9,7 @@ xdg_cache/
 __pycache__/
 
 # Build artifacts
+agent_workspace/workspace/build/
 workspace/build/
 *.so
 *.o
@@ -17,8 +18,17 @@ workspace/build/
 # Container images
 *.sif
 
-# Logs
+# Logs & run artifacts
 logs/
+runs/
+agent_workspace/workspace/*.log
+agent_workspace/workspace/*.tsv
+agent_workspace/workspace/*.json
+agent_workspace/workspace/agent_prompt.md
+
+# Saved baselines (large tensor files)
+eval/baselines/*.pt
+eval/baseline_kernels/
 
 # IDE / OS
 .vscode/

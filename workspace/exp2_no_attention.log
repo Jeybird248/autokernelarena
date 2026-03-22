@@ -1,3 +1,0 @@
-COMPILE_STATUS=FAIL
-COMPILE_ERROR=Compilation failed:
-/lustre/home/jyeon/autokernelarena/workspace/build/agent_ops.so: undefined symbol: _Z15agent_attentionN2at6TensorES0_S0_b

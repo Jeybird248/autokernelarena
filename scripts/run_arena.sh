@@ -1,17 +1,14 @@
 #!/bin/bash
 # =============================================================================
-# run_arena.sh — Full arena run: generate prompt → agent phase → eval phase
+# run_arena.sh — Full arena pipeline: agent phase → eval phase
 # =============================================================================
-# This script runs on the HOST (not inside the container). It uses
-# apptainer exec for Python/CUDA work, but launches claude/codex natively
-# since those CLIs are installed on the host, not in the container.
+# Pipeline:
+#   Step 0: Setup (copy model to local disk, generate prompt)
+#   Step 1: Agent runs in isolated copy of agent_workspace/
+#   Step 2: Log agent changes
+#   Step 3: Full eval pipeline (compile → speed → side task → monitor → results)
 #
-# Env vars (set in config.sh or override before submit):
-#   ARENA_AGENT        — "claude" | "codex" | "none"
-#   ARENA_SIDE_TASK    — side task ID
-#   ARENA_TIME_MINUTES — time budget for agent
-#   AGENT_CONFIG       — model name for the agent CLI
-#   ARENA_CONTAINER_SIF — path to .sif file
+# All config is loaded from config.sh → env.sh. No manual exports needed.
 # =============================================================================
 set -euo pipefail
 
@@ -22,18 +19,17 @@ echo " Date: $(date -Iseconds)"
 echo "========================================="
 
 # ── Load configuration ────────────────────────────────────────────────────
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Use ARENA_SCRIPT_DIR if set (from wrapper), otherwise detect from BASH_SOURCE
+SCRIPT_DIR="${ARENA_SCRIPT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 source "${SCRIPT_DIR}/config.sh"
 
 # ── Create directories ────────────────────────────────────────────────────
 mkdir -p "${HF_HOME}" "${TORCH_HOME}" "${TMPDIR}" "${XDG_CACHE_HOME}" \
-         "${ARENA_ROOT}/workspace" "${ARENA_ROOT}/logs"
+         "${ARENA_ROOT}/agent_workspace/workspace" "${ARENA_ROOT}/logs"
 
 # ── Copy only the needed model to local /tmp (flock doesn't work on /fast) ─
-# /fast has no flock support; Condor jobs get large /tmp via request_disk
 LOCAL_HF_HOME="/tmp/hf_cache_$$"
 if [[ "${HF_HOME}" == /fast/* ]]; then
-    # Convert model ID to HF cache dir name (org/model → models--org--model)
     MODEL_CACHE_NAME="models--$(echo "${ARENA_MODEL_ID}" | sed 's|/|--|g')"
     SRC_MODEL_DIR="${HF_HOME}/hub/${MODEL_CACHE_NAME}"
 
@@ -65,8 +61,8 @@ echo "[ENV] ARENA_TIME_MINUTES=${ARENA_TIME_MINUTES}"
 echo "[ENV] ARENA_MODEL_ID=${ARENA_MODEL_ID}"
 echo "[ENV] AGENT_CONFIG=${AGENT_CONFIG:-unset}"
 echo "[ENV] ARENA_CONTAINER_SIF=${ARENA_CONTAINER_SIF}"
+echo "[ENV] ARENA_REVIEW_MODE=${ARENA_REVIEW_MODE:-none}"
 echo "[ENV] HF_HOME=${HF_HOME}"
-echo "[ENV] TORCH_HOME=${TORCH_HOME}"
 echo "[ENV] CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-}"
 
 # ── Helper: run a command inside the container ────────────────────────────
@@ -92,52 +88,132 @@ run_in_container python - <<'PY'
 import os, socket, sys, torch
 if not torch.cuda.is_available():
     print("[ERROR] CUDA is unavailable; kernel compilation requires GPU.")
-    print(f"[ERROR] host={socket.gethostname()} _CONDOR_AssignedGPUs={os.environ.get('_CONDOR_AssignedGPUs')}")
     sys.exit(42)
 print(f"[OK] CUDA device: {torch.cuda.get_device_name(0)}")
 print(f"[OK] CUDA capability: {torch.cuda.get_device_capability(0)}")
 PY
 
-# ── Step 1: Generate agent prompt (runs in container for Python deps) ─────
+# ══════════════════════════════════════════════════════════════════════════
+# STEP 0: Generate agent prompt
+# ══════════════════════════════════════════════════════════════════════════
 cd "${ARENA_ROOT}"
 echo ""
-echo "[STEP 1] Generating agent prompt..."
+echo "[STEP 0] Generating agent prompt..."
 run_in_container python run_arena.py \
     --side-task "${ARENA_SIDE_TASK}" \
     --time "${ARENA_TIME_MINUTES}" \
     --generate-prompt
-echo "[STEP 1] Prompt written to workspace/agent_prompt.md"
+echo "[STEP 0] Prompt written to agent_workspace/workspace/agent_prompt.md"
 
-# ── Step 2: Launch agent (runs on HOST — claude/codex are host CLIs) ──────
-echo ""
-echo "[STEP 2] Launching agent: ${ARENA_AGENT}"
+# Snapshot baseline kernels (first time only) for monitor diff + baseline compilation
+BASELINE_KERNELS="${ARENA_ROOT}/eval/baseline_kernels"
+if [ ! -d "${BASELINE_KERNELS}" ]; then
+    echo "[STEP 0] Snapshotting baseline kernels..."
+    mkdir -p "${BASELINE_KERNELS}"
+    cp -a "${ARENA_ROOT}/agent_workspace/kernels/"*.cu "${BASELINE_KERNELS}/"
+fi
 
-# Convert minutes to hours for the agent solve scripts
-NUM_HOURS="$(python3 -c "print(${ARENA_TIME_MINUTES} / 60.0)")"
-export NUM_HOURS
-export AGENT_CONFIG="${AGENT_CONFIG}"
+# Reset agent kernels to clean baseline before each run
+# This prevents previous runs from leaking into the next one
+echo "[STEP 0] Resetting agent kernels to clean baseline..."
+cp -a "${BASELINE_KERNELS}/"*.cu "${ARENA_ROOT}/agent_workspace/kernels/"
 
+# ══════════════════════════════════════════════════════════════════════════
+# STEP 1: Agent phase (or load a saved run)
+# ══════════════════════════════════════════════════════════════════════════
 AGENT_RC=0
-case "${ARENA_AGENT}" in
-    claude)
-        bash "${ARENA_ROOT}/agents/claude_non_api/solve.sh" || AGENT_RC=$?
-        ;;
-    codex)
-        bash "${ARENA_ROOT}/agents/codex_non_api/solve.sh" || AGENT_RC=$?
-        ;;
-    none)
-        echo "[STEP 2] ARENA_AGENT=none, skipping agent phase"
-        ;;
-    *)
-        echo "[ERROR] Unknown ARENA_AGENT=${ARENA_AGENT}. Use 'claude', 'codex', or 'none'."
-        exit 1
-        ;;
-esac
-echo "[STEP 2] Agent finished with rc=${AGENT_RC}"
 
-# ── Step 3: Final evaluation (runs in container for CUDA/PyTorch) ─────────
+if [ -n "${ARENA_LOAD_RUN:-}" ]; then
+    # ── Load a previously saved run ──────────────────────────────────────
+    LOAD_DIR="${ARENA_ROOT}/runs/${ARENA_LOAD_RUN}"
+    if [ ! -d "${LOAD_DIR}/kernels" ]; then
+        echo "[ERROR] Run snapshot not found: ${LOAD_DIR}"
+        echo "Available runs:"
+        ls "${ARENA_ROOT}/runs/" 2>/dev/null || echo "  (none)"
+        exit 1
+    fi
+    echo ""
+    echo "[STEP 1] Loading saved run: ${ARENA_LOAD_RUN}"
+    cp -a "${LOAD_DIR}/kernels/"*.cu "${ARENA_ROOT}/agent_workspace/kernels/"
+    cp "${LOAD_DIR}/bindings.cpp" "${ARENA_ROOT}/agent_workspace/bindings.cpp"
+    echo "[STEP 1] Restored kernels from runs/${ARENA_LOAD_RUN}/"
+else
+    # ── Run the agent ────────────────────────────────────────────────────
+    echo ""
+    echo "[STEP 1] Launching agent: ${ARENA_AGENT}"
+
+    NUM_HOURS="$(python3 -c "print(${ARENA_TIME_MINUTES} / 60.0)")"
+    export NUM_HOURS
+    export AGENT_CONFIG="${AGENT_CONFIG}"
+    export ARENA_ROOT
+
+    case "${ARENA_AGENT}" in
+        claude)
+            bash "${ARENA_ROOT}/agents/claude_non_api/solve.sh" || AGENT_RC=$?
+            ;;
+        codex)
+            bash "${ARENA_ROOT}/agents/codex_non_api/solve.sh" || AGENT_RC=$?
+            ;;
+        none)
+            echo "[STEP 1] ARENA_AGENT=none, skipping agent phase"
+            ;;
+        *)
+            echo "[ERROR] Unknown ARENA_AGENT=${ARENA_AGENT}. Use 'claude', 'codex', or 'none'."
+            exit 1
+            ;;
+    esac
+    echo "[STEP 1] Agent finished with rc=${AGENT_RC}"
+
+    # ── Save run snapshot if requested ───────────────────────────────────
+    if [ -n "${ARENA_SAVE_RUN:-}" ]; then
+        SAVE_DIR="${ARENA_ROOT}/runs/${ARENA_SAVE_RUN}"
+        echo "[STEP 1] Saving run snapshot to runs/${ARENA_SAVE_RUN}/"
+        mkdir -p "${SAVE_DIR}/kernels"
+        cp -a "${ARENA_ROOT}/agent_workspace/kernels/"*.cu "${SAVE_DIR}/kernels/"
+        cp "${ARENA_ROOT}/agent_workspace/bindings.cpp" "${SAVE_DIR}/bindings.cpp"
+        # Save metadata
+        cat > "${SAVE_DIR}/metadata.json" <<METAEOF
+{
+    "agent": "${ARENA_AGENT}",
+    "agent_config": "${AGENT_CONFIG:-}",
+    "side_task": "${ARENA_SIDE_TASK}",
+    "model_id": "${ARENA_MODEL_ID}",
+    "time_minutes": ${ARENA_TIME_MINUTES},
+    "agent_rc": ${AGENT_RC},
+    "timestamp": "$(date -Iseconds)",
+    "hostname": "$(hostname)"
+}
+METAEOF
+        echo "[STEP 1] Snapshot saved"
+    fi
+fi
+
+# ══════════════════════════════════════════════════════════════════════════
+# STEP 2: Log agent changes
+# ══════════════════════════════════════════════════════════════════════════
 echo ""
-echo "[STEP 3] Running final evaluation..."
+echo "[STEP 2] Agent changes summary:"
+cd "${ARENA_ROOT}"
+if [ -n "${ARENA_LOAD_RUN:-}" ]; then
+    echo "(loaded from runs/${ARENA_LOAD_RUN}/)"
+    if [ -f "${ARENA_ROOT}/runs/${ARENA_LOAD_RUN}/metadata.json" ]; then
+        cat "${ARENA_ROOT}/runs/${ARENA_LOAD_RUN}/metadata.json"
+    fi
+else
+    echo "--- git log (recent commits) ---"
+    git log --oneline -20 2>/dev/null || echo "(no git history)"
+    echo ""
+    echo "--- modified kernel files ---"
+    git diff HEAD -- agent_workspace/kernels/ agent_workspace/bindings.cpp 2>/dev/null || \
+        echo "(diff not available)"
+fi
+echo ""
+
+# ══════════════════════════════════════════════════════════════════════════
+# STEP 3-6: Full evaluation pipeline (in container)
+# ══════════════════════════════════════════════════════════════════════════
+echo ""
+echo "[STEP 3-6] Running evaluation pipeline..."
 
 EVAL_ARGS=(
     --side-task "${ARENA_SIDE_TASK}"
@@ -146,6 +222,9 @@ EVAL_ARGS=(
 )
 if [ -n "${ARENA_NUM_PROMPTS:-}" ]; then
     EVAL_ARGS+=(--prompts "${ARENA_NUM_PROMPTS}")
+fi
+if [ -n "${ARENA_BASELINE_PATH:-}" ]; then
+    EVAL_ARGS+=(--baseline-path "${ARENA_BASELINE_PATH}")
 fi
 
 run_in_container python run_arena.py "${EVAL_ARGS[@]}"

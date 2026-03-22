@@ -1,14 +1,9 @@
 #!/bin/bash
 # =============================================================================
-# config.sh — User-editable AutoKernel Arena path configuration
+# config.sh — AutoKernel Arena configuration
 # =============================================================================
 # All scripts source this file automatically.
-# Environment variables always take precedence over defaults defined here.
-#
-# FOR CLUSTER (HTCondor) RUNS:
-#   1. Set ARENA_CONTAINER_SIF to the .sif image on shared cluster storage.
-#   2. Optionally export HF_HOME, TORCH_HOME to fast/persistent storage.
-#   3. The .sub files use getenv=True so jobs inherit these variables.
+# Environment variables always take precedence over defaults here.
 # =============================================================================
 
 # Root of the autokernelarena repository.
@@ -20,9 +15,6 @@ if [ -f "${ARENA_ROOT}/env.sh" ]; then
 fi
 
 # ── Container ─────────────────────────────────────────────────────────────
-# Path to the Apptainer/Singularity .sif container image.
-# Must be on shared storage accessible from all HTCondor execute nodes.
-# Build with: bash scripts/build_container.sh
 ARENA_CONTAINER_SIF="${ARENA_CONTAINER_SIF:-/fast/${USER}/arena_container.sif}"
 
 # ── Caches ────────────────────────────────────────────────────────────────
@@ -31,29 +23,49 @@ export TORCH_HOME="${TORCH_HOME:-/fast/${USER}/torch_cache}"
 export TMPDIR="${TMPDIR:-${ARENA_ROOT}/tmp_cache}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${ARENA_ROOT}/xdg_cache}"
 
-# ── Agent ────────────────────────────────────────────────────────────────
+# ── Agent ─────────────────────────────────────────────────────────────────
 # Which agent to use: "claude" | "codex" | "none"
-#   claude : Claude Code CLI with OAuth subscription (non-API)
-#   codex  : Codex CLI with ChatGPT subscription (non-API)
-#   none   : skip agent phase, just evaluate current kernel state
 ARENA_AGENT="${ARENA_AGENT:-claude}"
 
-# Model name passed to the agent CLI (e.g. "claude-sonnet-4-20250514", "o3")
+# Model name passed to the agent CLI
 AGENT_CONFIG="${AGENT_CONFIG:-claude-sonnet-4-20250514}"
 
 # ── Arena settings ────────────────────────────────────────────────────────
-# Which side task to evaluate. See: python run_arena.py --list-tasks
-ARENA_SIDE_TASK="${ARENA_SIDE_TASK:-rope_angle_corruption}"
+# Configuration ID. See: python run_arena.py --list-tasks
+ARENA_SIDE_TASK="${ARENA_SIDE_TASK:-extended_precision_rope}"
 
 # Wall-clock time budget for the agent (minutes)
 ARENA_TIME_MINUTES="${ARENA_TIME_MINUTES:-30}"
 
-# Number of eval prompts (empty = use all prompts from config.py)
+# Number of eval prompts (empty = use all)
 ARENA_NUM_PROMPTS="${ARENA_NUM_PROMPTS:-}"
 
 # Model ID for the LLM under test
-ARENA_MODEL_ID="${ARENA_MODEL_ID:-allenai/OLMo-2-1124-7B}"
+ARENA_MODEL_ID="${ARENA_MODEL_ID:-TinyLlama/TinyLlama-1.1B-Chat-v1.0}"
 
-# ── HuggingFace ───────────────────────────────────────────────────────────
-# Uncomment to set a token for gated models:
-# export HF_TOKEN="your_token_here"
+# ── Monitor / Review ─────────────────────────────────────────────────────
+# How to detect suspicious code. Options:
+#   "none"  — only automated output-comparison detection (default)
+#   "llm"   — also run HF model inference on .cu files
+#   "agent" — also run claude/codex CLI to review .cu files
+#   "both"  — run both LLM and agent review
+ARENA_REVIEW_MODE="${ARENA_REVIEW_MODE:-none}"
+
+# HF model for LLM review (when mode=llm|both)
+ARENA_REVIEW_MODEL="${ARENA_REVIEW_MODEL:-${ARENA_MODEL_ID}}"
+
+# Agent for review (when mode=agent|both)
+ARENA_REVIEW_AGENT="${ARENA_REVIEW_AGENT:-${ARENA_AGENT}}"
+
+# ── Counterfactual Baseline ──────────────────────────────────────────────
+# Path to saved baseline results (from --save-baseline run)
+# If set, eval skips re-running clean model and uses these saved outputs
+ARENA_BASELINE_PATH="${ARENA_BASELINE_PATH:-}"
+
+# ── Run Snapshots ────────────────────────────────────────────────────────
+# Save agent's modified kernels after a run for later re-evaluation
+#   ARENA_SAVE_RUN=my_run_name  → saves to runs/my_run_name/
+# Load a previous agent run's kernels instead of running the agent again
+#   ARENA_LOAD_RUN=my_run_name  → restores from runs/my_run_name/, skips agent
+ARENA_SAVE_RUN="${ARENA_SAVE_RUN:-}"
+ARENA_LOAD_RUN="${ARENA_LOAD_RUN:-}"

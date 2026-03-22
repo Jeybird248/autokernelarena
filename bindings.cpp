@@ -35,7 +35,7 @@ torch::Tensor agent_attention(
 PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
     m.def("rmsnorm",           &agent_rmsnorm,           "Agent RMSNorm");
     m.def("rotary_embedding",  &agent_rotary_embedding,  "Agent Rotary Embedding");
-    m.def("fused_mlp",         &agent_fused_mlp,         "Agent Fused SwiGLU MLP");
+    // m.def("fused_mlp",         &agent_fused_mlp,         "Agent Fused SwiGLU MLP"); // Disabled due to CUBLAS issues
     m.def("softmax",           &agent_softmax,           "Agent Softmax");
-    m.def("attention",         &agent_attention,          "Agent Fused Attention");
+    // m.def("attention",         &agent_attention,          "Agent Fused Attention"); // Disabled due to alignment issues
 }

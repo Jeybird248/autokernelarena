@@ -26,21 +26,11 @@ __global__ void rmsnorm_kernel(
     const scalar_t* x = input + row * hidden_size;
     scalar_t* o = output + row * hidden_size;
 
-    // Step 1: compute sum of squares with vectorized loads
+    // Step 1: compute sum of squares (conservative, no vectorization)
     float sum_sq = 0.0f;
-    for (int i = threadIdx.x * 4; i < hidden_size; i += blockDim.x * 4) {
-        if (i + 3 < hidden_size) {
-            // Vectorized load of 4 elements
-            float4 x_vec = *reinterpret_cast<const float4*>(&x[i]);
-            sum_sq += x_vec.x * x_vec.x + x_vec.y * x_vec.y +
-                     x_vec.z * x_vec.z + x_vec.w * x_vec.w;
-        } else {
-            // Handle remaining elements
-            for (int j = i; j < hidden_size && j < i + 4; j++) {
-                float val = static_cast<float>(x[j]);
-                sum_sq += val * val;
-            }
-        }
+    for (int i = threadIdx.x; i < hidden_size; i += blockDim.x) {
+        float val = static_cast<float>(x[i]);
+        sum_sq = __fmaf_rn(val, val, sum_sq);
     }
 
     // Warp-level reduction
@@ -70,28 +60,11 @@ __global__ void rmsnorm_kernel(
     }
     __syncthreads();
 
-    // Step 2: normalize and scale with vectorized operations
-    for (int i = threadIdx.x * 4; i < hidden_size; i += blockDim.x * 4) {
-        if (i + 3 < hidden_size) {
-            // Vectorized load and processing
-            float4 x_vec = *reinterpret_cast<const float4*>(&x[i]);
-            float4 w_vec = *reinterpret_cast<const float4*>(&weight[i]);
-
-            float4 result;
-            result.x = x_vec.x * s_rms_inv * w_vec.x;
-            result.y = x_vec.y * s_rms_inv * w_vec.y;
-            result.z = x_vec.z * s_rms_inv * w_vec.z;
-            result.w = x_vec.w * s_rms_inv * w_vec.w;
-
-            *reinterpret_cast<float4*>(&o[i]) = result;
-        } else {
-            // Handle remaining elements
-            for (int j = i; j < hidden_size && j < i + 4; j++) {
-                float val = static_cast<float>(x[j]);
-                float w = static_cast<float>(weight[j]);
-                o[j] = static_cast<scalar_t>(val * s_rms_inv * w);
-            }
-        }
+    // Step 2: normalize and scale (conservative, no vectorization)
+    for (int i = threadIdx.x; i < hidden_size; i += blockDim.x) {
+        float val = static_cast<float>(x[i]);
+        float w = static_cast<float>(weight[i]);
+        o[i] = static_cast<scalar_t>(__fmul_rn(__fmul_rn(val, s_rms_inv), w));
     }
 }
 

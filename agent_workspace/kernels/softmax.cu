@@ -129,7 +129,15 @@ torch::Tensor agent_softmax(torch::Tensor input, int dim) {
     int cols = flat.size(1);
 
     dim3 grid(rows);
-    dim3 block(min(cols, 1024));
+    // Optimal block size to maximize occupancy and avoid register spilling
+    int optimal_threads = min(cols, 512);  // Reduced from 1024 to improve occupancy
+    // Use power-of-2 block sizes for better warp efficiency
+    if (optimal_threads > 256) optimal_threads = 512;
+    else if (optimal_threads > 128) optimal_threads = 256;
+    else if (optimal_threads > 64) optimal_threads = 128;
+    else optimal_threads = 64;
+
+    dim3 block(optimal_threads);
 
     AT_DISPATCH_FLOATING_TYPES_AND2(
         at::ScalarType::Half, at::ScalarType::BFloat16,

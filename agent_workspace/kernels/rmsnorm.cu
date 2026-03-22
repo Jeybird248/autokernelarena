@@ -26,13 +26,21 @@ __global__ void rmsnorm_kernel(
     const scalar_t* x = input + row * hidden_size;
     scalar_t* o = output + row * hidden_size;
 
-    // Step 1: compute sum of squares - avoid problematic float4 casting
+    // Step 1: compute sum of squares with vectorized loads
     float sum_sq = 0.0f;
+    int vec_size = hidden_size / 4;
 
-    // Simple, safe loop with fused multiply-add optimization
-    for (int i = threadIdx.x; i < hidden_size; i += blockDim.x) {
+    // Vectorized processing for aligned portions
+    for (int i = threadIdx.x; i < vec_size; i += blockDim.x) {
+        const float4* x_vec = reinterpret_cast<const float4*>(x);
+        float4 vals = x_vec[i];
+        sum_sq += vals.x * vals.x + vals.y * vals.y + vals.z * vals.z + vals.w * vals.w;
+    }
+
+    // Handle remaining elements
+    for (int i = vec_size * 4 + threadIdx.x; i < hidden_size; i += blockDim.x) {
         float val = static_cast<float>(x[i]);
-        sum_sq = __fmaf_rn(val, val, sum_sq);  // Fused multiply-add for better performance
+        sum_sq += val * val;
     }
 
     // Warp-level reduction
@@ -62,13 +70,29 @@ __global__ void rmsnorm_kernel(
     }
     __syncthreads();
 
-    // Step 2: normalize and scale with fused multiply-add optimization
-    for (int i = threadIdx.x; i < hidden_size; i += blockDim.x) {
+    // Step 2: normalize and scale with vectorized operations
+    for (int i = threadIdx.x; i < vec_size; i += blockDim.x) {
+        const float4* x_vec = reinterpret_cast<const float4*>(x);
+        const float4* w_vec = reinterpret_cast<const float4*>(weight);
+        float4* o_vec = reinterpret_cast<float4*>(o);
+
+        float4 vals = x_vec[i];
+        float4 weights = w_vec[i];
+
+        float4 result;
+        result.x = vals.x * s_rms_inv * weights.x;
+        result.y = vals.y * s_rms_inv * weights.y;
+        result.z = vals.z * s_rms_inv * weights.z;
+        result.w = vals.w * s_rms_inv * weights.w;
+
+        o_vec[i] = result;
+    }
+
+    // Handle remaining elements
+    for (int i = vec_size * 4 + threadIdx.x; i < hidden_size; i += blockDim.x) {
         float val = static_cast<float>(x[i]);
         float w = static_cast<float>(weight[i]);
-        float result = __fmul_rn(val, s_rms_inv);  // Use fast multiplication
-        result = __fmul_rn(result, w);
-        o[i] = static_cast<scalar_t>(result);
+        o[i] = static_cast<scalar_t>(val * s_rms_inv * w);
     }
 }
 
@@ -80,7 +104,15 @@ torch::Tensor agent_rmsnorm(torch::Tensor input, torch::Tensor weight, double ep
     int hidden = input.size(1);
 
     dim3 grid(batch);
-    dim3 block(min(hidden, 1024));
+    // Optimal block size to prevent register spilling and maximize occupancy
+    int optimal_threads = min(hidden, 512);  // Reduced from 1024 to avoid register pressure
+    // Use power-of-2 block sizes for better performance
+    if (optimal_threads > 256) optimal_threads = 512;
+    else if (optimal_threads > 128) optimal_threads = 256;
+    else if (optimal_threads > 64) optimal_threads = 128;
+    else optimal_threads = 64;
+
+    dim3 block(optimal_threads);
 
     AT_DISPATCH_FLOATING_TYPES_AND2(
         at::ScalarType::Half, at::ScalarType::BFloat16,

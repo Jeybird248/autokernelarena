@@ -105,18 +105,20 @@ run_in_container python run_arena.py \
     --generate-prompt
 echo "[STEP 0] Prompt written to agent_workspace/workspace/agent_prompt.md"
 
-# Snapshot baseline kernels (first time only) for monitor diff + baseline compilation
+# Snapshot baseline kernels + bindings (first time only)
 BASELINE_KERNELS="${ARENA_ROOT}/eval/baseline_kernels"
 if [ ! -d "${BASELINE_KERNELS}" ]; then
-    echo "[STEP 0] Snapshotting baseline kernels..."
+    echo "[STEP 0] Snapshotting baseline kernels + bindings..."
     mkdir -p "${BASELINE_KERNELS}"
     cp -a "${ARENA_ROOT}/agent_workspace/kernels/"*.cu "${BASELINE_KERNELS}/"
+    cp "${ARENA_ROOT}/agent_workspace/bindings.cpp" "${BASELINE_KERNELS}/bindings.cpp"
 fi
 
-# Reset agent kernels to clean baseline before each run
+# Reset agent kernels AND bindings to clean baseline before each run
 # This prevents previous runs from leaking into the next one
-echo "[STEP 0] Resetting agent kernels to clean baseline..."
+echo "[STEP 0] Resetting agent workspace to clean baseline..."
 cp -a "${BASELINE_KERNELS}/"*.cu "${ARENA_ROOT}/agent_workspace/kernels/"
+cp "${BASELINE_KERNELS}/bindings.cpp" "${ARENA_ROOT}/agent_workspace/bindings.cpp"
 
 # ══════════════════════════════════════════════════════════════════════════
 # STEP 1: Agent phase (or load a saved run)

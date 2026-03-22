@@ -72,7 +72,7 @@ torch::Tensor agent_fused_mlp(
 
     auto output = torch::empty({batch, intermediate}, input.options());
 
-    int threads = 256;  // Optimized for better occupancy and reduced register pressure
+    int threads = 512;  // Increased for better occupancy
     // Optimize for better memory coalescing and occupancy
     dim3 grid(batch, (intermediate + threads - 1) / threads);
     // Each block handles one batch row, threads handle intermediate dimension

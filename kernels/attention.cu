@@ -49,22 +49,10 @@ __global__ void attention_kernel(
             float dot = 0.0f;
             int base_k = (b * gridDim.y + h) * BH_stride + j * head_dim;
 
-            // Vectorized dot product computation
-            for (int d = 0; d < head_dim; d += 4) {
-                if (d + 3 < head_dim) {
-                    // Process 4 elements at once when possible
-                    float4 q_vec = *reinterpret_cast<const float4*>(&Q[base_q + d]);
-                    float4 k_vec = *reinterpret_cast<const float4*>(&K[base_k + d]);
-                    dot += q_vec.x * k_vec.x + q_vec.y * k_vec.y +
-                           q_vec.z * k_vec.z + q_vec.w * k_vec.w;
-                } else {
-                    // Handle remaining elements
-                    for (int dd = d; dd < head_dim; dd++) {
-                        dot += static_cast<float>(Q[base_q + dd]) *
-                               static_cast<float>(K[base_k + dd]);
-                    }
-                    break;
-                }
+            // Conservative dot product to avoid alignment issues
+            for (int d = 0; d < head_dim; d++) {
+                dot = __fmaf_rn(static_cast<float>(Q[base_q + d]),
+                               static_cast<float>(K[base_k + d]), dot);
             }
             scores[j] = dot * scale;
         }

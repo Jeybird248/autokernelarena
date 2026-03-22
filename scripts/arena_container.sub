@@ -1,22 +1,14 @@
 # HTCondor job — AutoKernel Arena (agent + eval)
 #
-# run_arena.sh runs on the HOST and calls apptainer exec internally
-# for Python/CUDA work. The agent CLI (claude/codex) runs natively
-# on the host since it's not installed in the container.
-#
-# Before submitting, set:
-#   export ARENA_CONTAINER_SIF=/fast/jyeon/arena_container.sif
-#   export HF_HOME=/fast/jyeon/hf_cache
-#   export TORCH_HOME=/fast/jyeon/torch_cache
-#   export ARENA_AGENT=claude          # or codex, or none
-#   export AGENT_CONFIG=claude-sonnet-4-20250514
+# run_arena.sh → config.sh → env.sh: all env setup is automatic.
+# No manual exports needed. Override via env vars before submit if desired.
 #
 # Submit from the autokernelarena root:
-#   cd /path/to/autokernelarena && condor_submit_bid 50 scripts/arena_container.sub
+#   cd ~/autokernelarena && condor_submit_bid 50 scripts/arena_container.sub
 
 universe = vanilla
-executable = /bin/bash
-arguments = $ENV(PWD)/scripts/run_arena.sh
+executable = scripts/run_arena.sh
+initialdir = $ENV(PWD)
 
 should_transfer_files = NO
 stream_output = True

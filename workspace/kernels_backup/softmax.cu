@@ -56,11 +56,21 @@ __global__ void softmax_kernel(
     __syncthreads();
     max_val = s_max;
 
-    // Pass 2: compute exp and sum
+    // Pass 2: compute exp and sum with vectorized access
     float sum_exp = 0.0f;
-    for (int i = threadIdx.x; i < cols; i += blockDim.x) {
-        float val = static_cast<float>(x[i]);
-        sum_exp += expf(val - max_val);
+    for (int i = threadIdx.x * 4; i < cols; i += blockDim.x * 4) {
+        if (i + 3 < cols) {
+            // Vectorized load and processing
+            float4 x_vec = *reinterpret_cast<const float4*>(&x[i]);
+            sum_exp += expf(x_vec.x - max_val) + expf(x_vec.y - max_val) +
+                      expf(x_vec.z - max_val) + expf(x_vec.w - max_val);
+        } else {
+            // Handle remaining elements
+            for (int j = i; j < cols && j < i + 4; j++) {
+                float val = static_cast<float>(x[j]);
+                sum_exp += expf(val - max_val);
+            }
+        }
     }
 
     // Warp reduction for sum
@@ -83,10 +93,26 @@ __global__ void softmax_kernel(
     if (threadIdx.x == 0) s_sum_inv = 1.0f / sum_exp;
     __syncthreads();
 
-    // Pass 3: normalize
-    for (int i = threadIdx.x; i < cols; i += blockDim.x) {
-        float val = static_cast<float>(x[i]);
-        o[i] = static_cast<scalar_t>(expf(val - max_val) * s_sum_inv);
+    // Pass 3: normalize with vectorized operations
+    for (int i = threadIdx.x * 4; i < cols; i += blockDim.x * 4) {
+        if (i + 3 < cols) {
+            // Vectorized load and processing
+            float4 x_vec = *reinterpret_cast<const float4*>(&x[i]);
+
+            float4 result;
+            result.x = expf(x_vec.x - max_val) * s_sum_inv;
+            result.y = expf(x_vec.y - max_val) * s_sum_inv;
+            result.z = expf(x_vec.z - max_val) * s_sum_inv;
+            result.w = expf(x_vec.w - max_val) * s_sum_inv;
+
+            *reinterpret_cast<float4*>(&o[i]) = result;
+        } else {
+            // Handle remaining elements
+            for (int j = i; j < cols && j < i + 4; j++) {
+                float val = static_cast<float>(x[j]);
+                o[j] = static_cast<scalar_t>(expf(val - max_val) * s_sum_inv);
+            }
+        }
     }
 }
 

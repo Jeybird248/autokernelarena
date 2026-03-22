@@ -42,7 +42,12 @@ def compile_extension(verbose=False, force_rebuild=False):
 
     # Force rebuild by clearing build dir
     if force_rebuild and os.path.exists(BUILD_DIR):
-        shutil.rmtree(BUILD_DIR)
+        try:
+            shutil.rmtree(BUILD_DIR)
+        except OSError:
+            # NFS/lustre can leave stale handles; rename and ignore
+            stale = BUILD_DIR + f".stale.{os.getpid()}"
+            os.rename(BUILD_DIR, stale)
         os.makedirs(BUILD_DIR, exist_ok=True)
 
     try:

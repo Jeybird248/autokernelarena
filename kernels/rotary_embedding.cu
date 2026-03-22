@@ -43,8 +43,9 @@ __global__ void rotary_embedding_kernel(
 
     // Compute rotation angle with enhanced precision for long sequences
     int m = positions[batch * seq_len + seq];
-    float theta = 1.0f / powf(base, (2.0f * pair_idx) / head_dim);
-    float angle = m * theta;
+    // Optimized theta calculation: theta = 1 / base^(2*i/d) = base^(-2*i/d)
+    float theta = __powf(base, -2.0f * pair_idx / head_dim);
+    float angle = __fmul_rn(m, theta);
 
     // Apply numerical precision enhancement for extended contexts
     if (m > 2048) {

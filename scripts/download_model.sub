@@ -1,18 +1,11 @@
 # HTCondor job — Download LLM to HF cache
 #
-# /fast doesn't support flock, so we download to /home first then rsync.
-#
 # Submit from the autokernelarena root:
-#   cd /path/to/autokernelarena && condor_submit scripts/download_model.sub
+#   cd ~/autokernelarena && condor_submit_bid 50 scripts/download_model.sub
 
 universe = vanilla
-executable = /usr/bin/apptainer
-
-arguments = exec --nv \
-            -B $ENV(PWD):/code \
-            --pwd /code \
-            $ENV(ARENA_CONTAINER_SIF) \
-            /bin/bash /code/scripts/download_model.sh
+executable = scripts/download_model_wrapper.sh
+initialdir = $ENV(PWD)
 
 should_transfer_files = NO
 stream_output = True

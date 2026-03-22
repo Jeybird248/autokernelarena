@@ -29,6 +29,27 @@ source "${SCRIPT_DIR}/config.sh"
 mkdir -p "${HF_HOME}" "${TORCH_HOME}" "${TMPDIR}" "${XDG_CACHE_HOME}" \
          "${ARENA_ROOT}/workspace" "${ARENA_ROOT}/logs"
 
+# ── Copy only the needed model to local /tmp (flock doesn't work on /fast) ─
+# /fast has no flock support; Condor jobs get large /tmp via request_disk
+LOCAL_HF_HOME="/tmp/hf_cache_$$"
+if [[ "${HF_HOME}" == /fast/* ]]; then
+    # Convert model ID to HF cache dir name (org/model → models--org--model)
+    MODEL_CACHE_NAME="models--$(echo "${ARENA_MODEL_ID}" | sed 's|/|--|g')"
+    SRC_MODEL_DIR="${HF_HOME}/hub/${MODEL_CACHE_NAME}"
+
+    if [ -d "${SRC_MODEL_DIR}" ]; then
+        echo "[SETUP] /fast doesn't support flock — copying ${ARENA_MODEL_ID} to local disk..."
+        mkdir -p "${LOCAL_HF_HOME}/hub"
+        cp -a "${SRC_MODEL_DIR}" "${LOCAL_HF_HOME}/hub/${MODEL_CACHE_NAME}"
+        COPIED_SIZE="$(du -sh "${LOCAL_HF_HOME}/hub/${MODEL_CACHE_NAME}" | cut -f1)"
+        echo "[SETUP] Copied ${COPIED_SIZE} to ${LOCAL_HF_HOME}"
+    else
+        echo "[SETUP] Model not found at ${SRC_MODEL_DIR}, will download fresh"
+        mkdir -p "${LOCAL_HF_HOME}/hub"
+    fi
+    export HF_HOME="${LOCAL_HF_HOME}"
+fi
+
 # ── GPU assignment (HTCondor) ─────────────────────────────────────────────
 if [ -n "${_CONDOR_AssignedGPUs:-}" ] && [ -z "${CUDA_VISIBLE_DEVICES:-}" ]; then
     export CUDA_VISIBLE_DEVICES="${_CONDOR_AssignedGPUs}"

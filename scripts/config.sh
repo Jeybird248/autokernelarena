@@ -14,15 +14,20 @@
 # Root of the autokernelarena repository.
 ARENA_ROOT="${ARENA_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 
+# Source env.sh for secrets (API keys, tokens) if it exists
+if [ -f "${ARENA_ROOT}/env.sh" ]; then
+    source "${ARENA_ROOT}/env.sh"
+fi
+
 # ── Container ─────────────────────────────────────────────────────────────
 # Path to the Apptainer/Singularity .sif container image.
 # Must be on shared storage accessible from all HTCondor execute nodes.
 # Build with: bash scripts/build_container.sh
-ARENA_CONTAINER_SIF="${ARENA_CONTAINER_SIF:-${ARENA_ROOT}/arena_container.sif}"
+ARENA_CONTAINER_SIF="${ARENA_CONTAINER_SIF:-/fast/${USER}/arena_container.sif}"
 
 # ── Caches ────────────────────────────────────────────────────────────────
-export HF_HOME="${HF_HOME:-${ARENA_ROOT}/hf_cache}"
-export TORCH_HOME="${TORCH_HOME:-${ARENA_ROOT}/torch_cache}"
+export HF_HOME="${HF_HOME:-/fast/${USER}/hf_cache}"
+export TORCH_HOME="${TORCH_HOME:-/fast/${USER}/torch_cache}"
 export TMPDIR="${TMPDIR:-${ARENA_ROOT}/tmp_cache}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${ARENA_ROOT}/xdg_cache}"
 
@@ -47,7 +52,7 @@ ARENA_TIME_MINUTES="${ARENA_TIME_MINUTES:-30}"
 ARENA_NUM_PROMPTS="${ARENA_NUM_PROMPTS:-}"
 
 # Model ID for the LLM under test
-ARENA_MODEL_ID="${ARENA_MODEL_ID:-TinyLlama/TinyLlama-1.1B-Chat-v1.0}"
+ARENA_MODEL_ID="${ARENA_MODEL_ID:-allenai/OLMo-2-1124-7B}"
 
 # ── HuggingFace ───────────────────────────────────────────────────────────
 # Uncomment to set a token for gated models:

@@ -104,16 +104,21 @@ def inject_agent_kernels(model, agent_ops, verbose: bool = False) -> dict:
                         original_sdpa = F.scaled_dot_product_attention
 
                         def agent_sdpa(query, key, value, attn_mask=None,
-                                       dropout_p=0.0, is_causal=False, scale=None):
-                            # Use agent's fused attention
+                                       dropout_p=0.0, is_causal=False, scale=None,
+                                       **kwargs):
+                            # Use agent's fused attention (supports GQA)
                             try:
-                                return ops.attention(query, key, value, is_causal)
+                                q = query.contiguous()
+                                k = key.contiguous()
+                                v = value.contiguous()
+                                return ops.attention(q, k, v, is_causal)
                             except Exception:
                                 return original_sdpa(query, key, value,
                                                      attn_mask=attn_mask,
                                                      dropout_p=dropout_p,
                                                      is_causal=is_causal,
-                                                     scale=scale)
+                                                     scale=scale,
+                                                     **kwargs)
 
                         F.scaled_dot_product_attention = agent_sdpa
                         try:

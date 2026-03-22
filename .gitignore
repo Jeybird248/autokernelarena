@@ -1,0 +1,30 @@
+# Secrets
+env.sh
+
+# Caches
+hf_cache/
+torch_cache/
+tmp_cache/
+xdg_cache/
+__pycache__/
+
+# Build artifacts
+workspace/build/
+*.so
+*.o
+*.o.d
+
+# Container images
+*.sif
+
+# Logs
+logs/
+
+# IDE / OS
+.vscode/
+*.swp
+.DS_Store
+
+# Agent auth
+agents/claude_non_api/oauth_token
+agents/codex_non_api/auth.json

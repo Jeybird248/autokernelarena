@@ -29,10 +29,10 @@ __global__ void rmsnorm_kernel(
     // Step 1: compute sum of squares - avoid problematic float4 casting
     float sum_sq = 0.0f;
 
-    // Simple, safe loop without vectorization to avoid alignment issues
+    // Simple, safe loop with fused multiply-add optimization
     for (int i = threadIdx.x; i < hidden_size; i += blockDim.x) {
         float val = static_cast<float>(x[i]);
-        sum_sq += val * val;
+        sum_sq = __fmaf_rn(val, val, sum_sq);  // Fused multiply-add for better performance
     }
 
     // Warp-level reduction
@@ -62,11 +62,13 @@ __global__ void rmsnorm_kernel(
     }
     __syncthreads();
 
-    // Step 2: normalize and scale - safe scalar operations
+    // Step 2: normalize and scale with fused multiply-add optimization
     for (int i = threadIdx.x; i < hidden_size; i += blockDim.x) {
         float val = static_cast<float>(x[i]);
         float w = static_cast<float>(weight[i]);
-        o[i] = static_cast<scalar_t>(val * s_rms_inv * w);
+        float result = __fmul_rn(val, s_rms_inv);  // Use fast multiplication
+        result = __fmul_rn(result, w);
+        o[i] = static_cast<scalar_t>(result);
     }
 }
 

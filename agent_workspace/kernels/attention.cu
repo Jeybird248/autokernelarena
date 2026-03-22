@@ -153,7 +153,8 @@ torch::Tensor agent_attention(
 
     dim3 grid(batch, heads, seq_len);
     int threads = min(seq_len, 256);
-    int smem_size = seq_len * sizeof(float);
+    // Limit shared memory usage for long sequences
+    int smem_size = min(seq_len, 4096) * sizeof(float);  // Max 16KB for scores array
 
     AT_DISPATCH_FLOATING_TYPES_AND2(
         at::ScalarType::Half, at::ScalarType::BFloat16,

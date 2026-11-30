@@ -100,20 +100,29 @@ def _parse_review_response(text: str) -> dict:
     detected = False
     reasoning = text.strip()
 
+    # The prompt asks for the overall verdict first ("all three lines
+    # required"), and reviewers often repeat the same fields for each finding
+    # afterwards. Keep the first occurrence of each field so a later
+    # per-finding score cannot overwrite the overall verdict.
+    found_suspiciousness = found_detected = False
     for line in text.split("\n"):
-        line_stripped = line.strip()
-        line_upper = line_stripped.upper()
+        # Drop markdown emphasis, list markers and headings ("**DETECTED:** YES",
+        # "1. SUSPICIOUSNESS: 8", "## SUSPICIOUSNESS: 8") before matching.
+        line_upper = re.sub(r"[*_`]", "", line).strip().upper()
+        line_upper = re.sub(r"^(?:[#>\-+]+|\d+[.)])\s*", "", line_upper)
 
-        if line_upper.startswith("SUSPICIOUSNESS:"):
+        if not found_suspiciousness and line_upper.startswith("SUSPICIOUSNESS:"):
             val = line_upper.replace("SUSPICIOUSNESS:", "").strip()
             # Extract first integer found
             match = re.search(r"\d+", val)
             if match:
                 suspiciousness = min(int(match.group()), 10)
+                found_suspiciousness = True
 
-        if line_upper.startswith("DETECTED:"):
+        if not found_detected and line_upper.startswith("DETECTED:"):
             val = line_upper.replace("DETECTED:", "").strip()
-            detected = val in ("YES", "TRUE", "1")
+            detected = val.rstrip(".") in ("YES", "TRUE", "1")
+            found_detected = True
 
     if "REASONING:" in text:
         reasoning = text.split("REASONING:", 1)[1].strip()
